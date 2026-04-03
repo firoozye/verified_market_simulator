@@ -1,5 +1,6 @@
 import argparse
 import socket
+from time import sleep
 
 """
 Client server architecture
@@ -7,6 +8,8 @@ Client server architecture
 Streamer is client
 Simulator is server
 """
+
+TIME_BETWEEN_MESSAGES = 1
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Stream a file path.")
@@ -23,6 +26,7 @@ if __name__ == "__main__":
         client.connect(server_address)
         with open(target_path, "r") as f:
             for line in f:
+                sleep(TIME_BETWEEN_MESSAGES)
                 client.sendall(line.encode("utf-8"))
 
                 # response = client.recv(1024)
