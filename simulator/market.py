@@ -1,7 +1,8 @@
 from datetime import datetime, timedelta
 from simulator.models import MarketState, Snapshot, TimedAlgorithmEvent
 
-class Simulator:
+
+class Market:
     def is_running(self) -> bool:
         # Do we need this?
         pass
