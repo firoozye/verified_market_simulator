@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+
 class Clock:
     def __init__(self, initial: datetime):
         self.time: datetime = initial
@@ -9,4 +10,3 @@ class Clock:
 
     def advance(self, delta: timedelta):
         self.time += delta
-    

@@ -1,14 +1,51 @@
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 
+
+class EventType(Enum):
+    SUBMIT_ORDER = 1
+    CANCEL = 2
+    DELETE = 3
+    EXECUTE_VISIBLE = 4
+    EXECUTE_HIDDEN = 5
+    CROSS_TRADE = 6
+    TRADING_HALT = 7
+
+
+class MessageDirection(Enum):
+    SELL = -1
+    BUY = 1
+
+
+@dataclass(slots=True, frozen=True)
+class Order:
+    size: int
+    price: int
+
+
+@dataclass(slots=True, frozen=True)
+class Message:
+    time: datetime
+    event_type: EventType
+    order_id: int
+    order: Order
+    direction: MessageDirection
+
+
+@dataclass(slots=True, frozen=True)
 class Snapshot:
-    pass
+    asks: tuple[Order, ...]
+    bids: tuple[Order, ...]
+
 
 class MarketState:
     pass
 
+
 class AlgorithmEvent:
     pass
+
 
 @dataclass(slots=True, frozen=True)
 class TimedAlgorithmEvent:
