@@ -40,7 +40,9 @@ class Snapshot:
 
 
 class MarketState:
-    pass
+    algoSnapshot: Snapshot
+    algoWaitingMessages: list[Message]
+    latestMarketSnapshot: Snapshot
 
 
 class AlgorithmEvent:
