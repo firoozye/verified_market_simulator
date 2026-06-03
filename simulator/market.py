@@ -1,19 +1,14 @@
 from datetime import datetime, timedelta
 
-from simulator.models import (
-    MarketState,
-    Message,
-    MessageDirection,
-    Snapshot,
-    TimedAlgorithmEvent,
-)
+from simulator.algoMarketOrders import algoMarketOrders
+from simulator.models import MarketState, Snapshot, TimedAlgorithmEvent
 
 
 class Market:
     def __init__(self):
-        self.marketState = MarketState(
-            algoWaitingMessages=[], algoSnapshot=Snapshot([], [])
-        )
+        self.marketState = MarketState(algoMarketOrders(), [], Snapshot((), ()))
+        # tbh I don't know how to do it otherwise, to fill it with default values
+        pass
 
     def is_running(self) -> bool:
         # Do we need this?
@@ -22,46 +17,25 @@ class Market:
     def process_snapshot(self, now: datetime, snapshot: Snapshot) -> None:
         self.marketState.latestMarketSnapshot = snapshot
 
-    def get_market_state(self, depth: int) -> MarketState:
-        return self.marketState.latestMarketSnapshot.get_certain_depth(depth)
+    def get_market_state(self, depth: int) -> Snapshot:
+        algoOrders = self.marketState.algoOrders
+        snapshot = self.marketState.latestMarketSnapshot
+        return algoOrders.combine_with_snapshot(snapshot).get_certain_depth(depth)
 
     def schedule_algorithm_event(self, event: list[TimedAlgorithmEvent]) -> None:
         pass
+        # there is gonna be some processing here, or earlier, to get list of messages
+        # from the algo and then add them to the algoWaitingMessages
+        # cant do anything here until algorithm is implemented
 
-    def add_message_into_algo_snapshot(self, message: Message) -> None:
-        # I do this now trivially, but technically we should do order mathcing
-        # here, cause we want to see when algo trades with itself? Not sure yet
-        if message.direction == MessageDirection.SELL:
-            self.marketState.algoSnapshot.asks.append(message.order)
-        else:
-            self.marketState.algoSnapshot.bids.append(message.order)
-
-    def update_algo_snapshot(self, now: datetime) -> None:
+    def process_due_algorithm_events(self, now: datetime) -> list[int]:
         for message in self.marketState.algoWaitingMessages:
-            if message.time > now:
-                continue
-            self.add_message_into_algo_snapshot(message)
-
-    def cross_snapshots(self):
-        algo_snap = self.marketState.algoSnapshot
-        market_snap = self.marketState.latestMarketSnapshot
-        while (
-            len(algo_snap.bids)
-            and len(market_snap.asks)
-            and algo_snap.bids[0].price >= market_snap.asks[0].price
-        ):
-            algo_snap.bids.pop(0)
-
-        while (
-            len(algo_snap.asks)
-            and len(market_snap.bids)
-            and algo_snap.asks[0].price <= market_snap.bids[0].price
-        ):
-            algo_snap.asks.pop(0)
-
-    def process_due_algorithm_events(self, now: datetime) -> None:
-        self.update_algo_snapshot(now)
-        self.cross_snapshots()
+            if message.time <= now:
+                self.marketState.algoOrders.add_new_message(message)
+        algoOrders = self.marketState.algoOrders
+        return algoOrders.cross_with_market_snapshot(
+            self.marketState.latestMarketSnapshot
+        )
 
     def tick_size(self) -> timedelta:
         pass

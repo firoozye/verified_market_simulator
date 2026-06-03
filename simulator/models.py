@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 
+from algoMarketOrders import algoMarketOrders
+
 
 class EventType(Enum):
     SUBMIT_ORDER = 1
@@ -44,7 +46,7 @@ class Snapshot:
 
 @dataclass(slots=True, frozen=False)
 class MarketState:
-    algoSnapshot: Snapshot
+    algoOrders: algoMarketOrders
     algoWaitingMessages: list[Message]
     latestMarketSnapshot: Snapshot
 
