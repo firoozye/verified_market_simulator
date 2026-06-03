@@ -22,11 +22,8 @@ class Market:
     def process_snapshot(self, now: datetime, snapshot: Snapshot) -> None:
         self.marketState.latestMarketSnapshot = snapshot
 
-    def get_certain_depth(snapshot: Snapshot, depth: int) -> Snapshot:
-        return Snapshot(asks=snapshot.asks[:depth], bids=snapshot.bids[:depth])
-
     def get_market_state(self, depth: int) -> MarketState:
-        return Market.get_certain_depth(self.marketState.latestMarketSnapshot, depth)
+        return self.marketState.latestMarketSnapshot.get_certain_depth(depth)
 
     def schedule_algorithm_event(self, event: list[TimedAlgorithmEvent]) -> None:
         pass

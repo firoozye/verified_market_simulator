@@ -38,6 +38,9 @@ class Snapshot:
     asks: tuple[Order, ...]
     bids: tuple[Order, ...]
 
+    def get_certain_depth(self, depth: int) -> "Snapshot":
+        return Snapshot(asks=self.asks[:depth], bids=self.bids[:depth])
+
 
 @dataclass(slots=True, frozen=False)
 class MarketState:
