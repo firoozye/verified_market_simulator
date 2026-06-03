@@ -22,12 +22,8 @@ class Market:
     def process_snapshot(self, now: datetime, snapshot: Snapshot) -> None:
         self.marketState.latestMarketSnapshot = snapshot
 
-    def get_certain_depth(snapshot: Snapshot, depth: int):
-        return Snapshot(
-            [snapshot.asks[i] for i in range(depth)],
-            [snapshot.bids[i] for i in range(depth)],
-        )
-        # this can be put into some utils class
+    def get_certain_depth(snapshot: Snapshot, depth: int) -> Snapshot:
+        return Snapshot(asks=snapshot.asks[:depth], bids=snapshot.bids[:depth])
 
     def get_market_state(self, depth: int) -> MarketState:
         return Market.get_certain_depth(self.marketState.latestMarketSnapshot, depth)
