@@ -39,6 +39,7 @@ class Snapshot:
     bids: tuple[Order, ...]
 
 
+@dataclass(slots=True, frozen=False)
 class MarketState:
     algoSnapshot: Snapshot
     algoWaitingMessages: list[Message]
