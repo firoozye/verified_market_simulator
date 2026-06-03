@@ -11,8 +11,7 @@ class Market:
         pass
 
     def is_running(self) -> bool:
-        # Do we need this?
-        pass
+        return True
 
     def process_snapshot(self, now: datetime, snapshot: Snapshot) -> None:
         self.marketState.latestMarketSnapshot = snapshot
@@ -28,14 +27,13 @@ class Market:
         # from the algo and then add them to the algoWaitingMessages
         # cant do anything here until algorithm is implemented
 
-    def process_due_algorithm_events(self, now: datetime) -> list[int]:
+    def process_due_algorithm_events(self, now: datetime) -> None:
         for message in self.marketState.algoWaitingMessages:
             if message.time <= now:
                 self.marketState.algoOrders.add_new_message(message)
+
         algoOrders = self.marketState.algoOrders
-        return algoOrders.cross_with_market_snapshot(
-            self.marketState.latestMarketSnapshot
-        )
+        algoOrders.cross_with_market_snapshot(self.marketState.latestMarketSnapshot)
 
     def tick_size(self) -> timedelta:
-        pass
+        return timedelta(seconds=1)
