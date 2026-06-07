@@ -57,11 +57,11 @@ class MarketState:
     latestMarketSnapshot: Snapshot
 
 
-
-
-
+@dataclass(slots=True, frozen=False)
 class AlgorithmEvent:
-    pass
+    buy: MessageDirection
+    size: int
+    price: float
 
 
 @dataclass(slots=True, frozen=True)

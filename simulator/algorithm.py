@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
 
-from simulator.models import AlgorithmEvent, MarketState
+from simulator.models import AlgorithmEvent, MarketState, MessageDirection, AlgorithmFeedback
 
 
 class Algorithm(ABC):
@@ -15,6 +15,13 @@ class Algorithm(ABC):
     ) -> list[AlgorithmEvent]:
         pass
 
+    def make_algorithm_event(self, side: MessageDirection, size: int, price: float) -> AlgorithmEvent:
+        if size <= 0:
+            raise ValueError("Size must be positive")
+        if price <= 0:
+            raise ValueError("Price must be positive")
+        return AlgorithmEvent(buy=side, size=size, price=price)
+    
 
 class MeanReversionAlgorithm(Algorithm):
     def __init__(self, window_size: int):
@@ -48,11 +55,11 @@ class MeanReversionAlgorithm(Algorithm):
             if mid_price < moving_average:
                 # Signal to buy
                 # Placeholder for generating a buy order AlgorithmEvent
-                events.append(AlgorithmEvent())
+                events.append(self.make_algorithm_event(MessageDirection.BUY, 1, mid_price))
             elif mid_price > moving_average:
                 # Signal to sell
                 # Placeholder for generating a sell order AlgorithmEvent
-                events.append(AlgorithmEvent())
+                events.append(self.make_algorithm_event(MessageDirection.SELL, 1, mid_price))
 
         return events
 
