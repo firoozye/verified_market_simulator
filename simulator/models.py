@@ -44,11 +44,20 @@ class Snapshot:
         return Snapshot(asks=self.asks[:depth], bids=self.bids[:depth])
 
 
+
+@dataclass(slots=True, frozen=True)
+class AlgorithmFeedback:
+    pass
+
+
+
 @dataclass(slots=True, frozen=False)
 class MarketState:
-    algoOrders: algoMarketOrders
-    algoWaitingMessages: list[Message]
+    feedback: AlgorithmFeedback
     latestMarketSnapshot: Snapshot
+
+
+
 
 
 class AlgorithmEvent:
