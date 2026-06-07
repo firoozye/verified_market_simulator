@@ -39,12 +39,6 @@ class AlgoOrder(Order):
     side: MessageDirection
     state: OrderState
 
-@dataclass(slots=True, frozen=True)
-class PortfolioState:
-    cash: float = 0.0
-    position: int = 0
-
-
 
 @dataclass(slots=True, frozen=True)
 class Message:
@@ -65,17 +59,9 @@ class Snapshot:
 
 
 
-@dataclass(slots=True, frozen=True)
-class AlgorithmFeedback:
-    orders_executed: list[AlgoOrder]
-    portfolio_state: PortfolioState
-    pass
-
-
 
 @dataclass(slots=True, frozen=False)
 class MarketState:
-    feedback: AlgorithmFeedback
     latestMarketSnapshot: Snapshot
 
 

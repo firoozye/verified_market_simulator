@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
 
-from simulator.models import AlgorithmEvent, MarketState, MessageDirection, AlgorithmFeedback
+from simulator.models import AlgorithmEvent, MarketState, MessageDirection, AlgoOrder
 
 
 class Algorithm(ABC):
@@ -15,12 +15,23 @@ class Algorithm(ABC):
     ) -> list[AlgorithmEvent]:
         pass
 
+    @abstractmethod
+    def on_orders_filled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
+        pass
+        
+    @abstractmethod
+    def on_orders_canceled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
+        pass
+
     def make_algorithm_event(self, side: MessageDirection, size: int, price: float) -> AlgorithmEvent:
         if size <= 0:
             raise ValueError("Size must be positive")
         if price <= 0:
             raise ValueError("Price must be positive")
         return AlgorithmEvent(buy=side, size=size, price=price)
+    
+
+    
     
 
 class MeanReversionAlgorithm(Algorithm):
@@ -63,5 +74,11 @@ class MeanReversionAlgorithm(Algorithm):
 
         return events
 
-
+    def on_orders_filled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
+        # Handle order fills (e.g., update internal state, log fills, etc.)
+        pass    
+    
+    def on_orders_canceled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
+        # Handle order cancellations (e.g., update internal state, log cancellations, etc.)
+        pass
     
