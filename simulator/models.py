@@ -22,8 +22,28 @@ class MessageDirection(Enum):
 
 @dataclass(slots=True, frozen=True)
 class Order:
+    id: int
     size: int
     price: int
+
+
+class OrderState(Enum):
+    OPEN = 1
+    PARTIALLY_FILLED = 2
+    FILLED = 3
+    CANCELED = 4
+
+@dataclass(slots=True, frozen=True)
+class AlgoOrder(Order):
+    filled_size: int
+    side: MessageDirection
+    state: OrderState
+
+@dataclass(slots=True, frozen=True)
+class PortfolioState:
+    cash: float = 0.0
+    position: int = 0
+
 
 
 @dataclass(slots=True, frozen=True)
@@ -47,6 +67,8 @@ class Snapshot:
 
 @dataclass(slots=True, frozen=True)
 class AlgorithmFeedback:
+    orders_executed: list[AlgoOrder]
+    portfolio_state: PortfolioState
     pass
 
 
