@@ -9,6 +9,7 @@ class AlgoMarketOrders:
     def __init__(self):
         self.bids: list[OrderWithId] = []
         self.asks: list[OrderWithId] = []
+        self.pnl: int = 0
 
     def add_new_message(self, message: Message) -> None:
         # for now lets assume you can only have type of event that is put order
@@ -33,10 +34,12 @@ class AlgoMarketOrders:
 
         while len(self.asks) > 0 and self.asks[0].price <= snapshot.bids[0].price:
             filledOrder = self.asks.pop(0)
+            self.pnl += filledOrder.price * filledOrder.size
             filledOrdersIds.append(filledOrder.order_id)
 
         while len(self.bids) > 0 and self.bids[0].price >= snapshot.asks[0].price:
             filledOrder = self.bids.pop(0)
+            self.pnl -= filledOrder.price * filledOrder.size
             filledOrdersIds.append(filledOrder.order_id)
 
         return filledOrdersIds
