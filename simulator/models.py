@@ -33,6 +33,7 @@ class OrderState(Enum):
     FILLED = 3
     CANCELED = 4
 
+
 @dataclass(slots=True, frozen=True)
 class AlgoOrder(Order):
     filled_size: int
@@ -58,10 +59,10 @@ class Snapshot:
         return Snapshot(asks=self.asks[:depth], bids=self.bids[:depth])
 
 
-
-
 @dataclass(slots=True, frozen=False)
 class MarketState:
+    algoOrders: algoMarketOrders
+    algoWaitingMessages: list[Message]
     latestMarketSnapshot: Snapshot
 
 
