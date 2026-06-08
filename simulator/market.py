@@ -1,12 +1,12 @@
 from datetime import datetime, timedelta
 
-from simulator.algoMarketOrders import algoMarketOrders
+from simulator.algoMarketOrders import AlgoMarketOrders
 from simulator.models import MarketState, Snapshot, TimedAlgorithmEvent
 
 
 class Market:
     def __init__(self):
-        self.marketState = MarketState(algoMarketOrders(), [], Snapshot((), ()))
+        self.marketState = MarketState(AlgoMarketOrders(), [], Snapshot((), ()))
         # tbh I don't know how to do it otherwise, to fill it with default values
         pass
 

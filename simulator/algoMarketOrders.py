@@ -5,7 +5,7 @@ from simulator.models import Message, MessageDirection, Snapshot
 
 # so this can be extended later to actually do order
 # mathcing on the orders from the algorithm
-class algoMarketOrders:
+class AlgoMarketOrders:
     def __init__(self):
         self.bids = []
         self.asks = []
