@@ -52,6 +52,15 @@ class PartialMessage:
     direction: MessageDirection
     order_id: int
 
+    def to_message(self, time: datetime) -> "Message":
+        return Message(
+            event_type=self.event_type,
+            order=self.order,
+            direction=self.direction,
+            order_id=self.order_id,
+            time=time,
+        )
+
 
 @dataclass(slots=True, frozen=True)
 class Message(PartialMessage):

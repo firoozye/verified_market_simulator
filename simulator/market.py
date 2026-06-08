@@ -21,11 +21,13 @@ class Market:
         snapshot = self.marketState.latestMarketSnapshot
         return algoOrders.combine_with_snapshot(snapshot).get_certain_depth(depth)
 
-    def schedule_algorithm_event(self, event: list[PartialMessage]) -> None:
-        pass
-        # there is gonna be some processing here, or earlier, to get list of messages
-        # from the algo and then add them to the algoWaitingMessages
-        # cant do anything here until algorithm is implemented
+    def schedule_algorithm_event(
+        self, event: list[PartialMessage], now: datetime
+    ) -> None:
+        delta = self.tick_size()
+        for partialMessage in event:
+            message = partialMessage.to_message(now + delta)
+            self.marketState.algoWaitingMessages.append(message)
 
     def process_due_algorithm_events(self, now: datetime) -> list[int]:
         for message in self.marketState.algoWaitingMessages:
