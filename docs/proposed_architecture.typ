@@ -7,22 +7,11 @@ while simulator.is_running():
     now = clock.now()
     maybe_snapshot = streamer.next_available(now)
     simulator.process_snapshot(now, maybe_snapshot)
-    
-    # Process due events and retrieve execution deltas
-    just_executed_orders, canceled_orders = simulator.process_due_algorithm_events(now)
-    
-    # Synchronous feedback: let algorithm update its state before making new decisions
-    for fill in just_executed_orders:
-        algorithm.on_order_filled(now, fill)
-    for cancel in canceled_orders:
-        algorithm.on_order_canceled(now, cancel)
-        
+    simulator.process_due_algorithm_events(now)
     visible_market_state = simulator.get_market_state()
-    algoevents = algorithm.process(now, visible_market_state)
-    
-    timed_algoevents = simulator.apply_delay_rules(now, algoevents)
-    simulator.schedule_algorithm_event(timed_algoevents)
-    
+    algoevent = algorithm.process(now, visible_market_state)
+    timed_algoevent = simulator.apply_delay_rules(now, algoevent)
+    simulator.schedule_algorithm_event(timed_algoevent)
     clock.advance(simulator.tick_size())
 ```
 
@@ -97,8 +86,8 @@ def schedule_algorithm_event(self, event: list[TimedAlgorithmEvent]) -> None:
 def apply_delay_rules(self, now: ClockTime, event: list[AlgorithmEvent]) -> list[TimedAlgorithmEvent]:
     # Apply any necessary delay rules to the given algorithm events before processing them.
 
-def process_due_algorithm_events(self, now: ClockTime) -> tuple[list[AlgoOrder], list[AlgoOrder]]:
-    # Process any algorithm events that are due at the current time and return execution deltas (fills and cancellations).
+def process_due_algorithm_events(self, now: ClockTime) -> None:
+    # Process any algorithm events that are due at the current time and update the market state accordingly.
 
 def tick_size(self) -> TimeDelta:
     # Return the time delta that represents one tick of the simulator's clock.
@@ -119,12 +108,6 @@ The algorithm is the component that makes trading decisions based on the market 
 
 === Interface
 ```python
-def on_order_filled(self, now: ClockTime, order: AlgoOrder) -> None:
-    # Callback synchronously triggered when an order is partially or fully filled.
-    
-def on_order_canceled(self, now: ClockTime, order: AlgoOrder) -> None:
-    # Callback synchronously triggered when an order is canceled.
-
 def process(self, now: ClockTime, visible_market_state: MarketState) -> list[AlgorithmEvent]:
     # Make trading decisions based on the current market state provided by the simulator.
 ```
