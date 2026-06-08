@@ -26,6 +26,11 @@ class Order:
     price: int
 
 
+@dataclass(slots=True, frozen=True)
+class OrderWithId(Order):
+    order_id: int
+
+
 class OrderState(Enum):
     OPEN = 1
     PARTIALLY_FILLED = 2
@@ -41,12 +46,16 @@ class AlgoOrder(Order):
 
 
 @dataclass(slots=True, frozen=True)
-class Message:
-    time: datetime
+class PartialMessage:
     event_type: EventType
-    order_id: int
     order: Order
     direction: MessageDirection
+    order_id: int
+
+
+@dataclass(slots=True, frozen=True)
+class Message(PartialMessage):
+    time: datetime
 
 
 @dataclass(slots=True, frozen=True)

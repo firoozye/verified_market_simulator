@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from simulator.algoMarketOrders import AlgoMarketOrders
-from simulator.models import MarketState, Snapshot, TimedAlgorithmEvent
+from simulator.models import MarketState, PartialMessage, Snapshot
 
 
 class Market:
@@ -21,19 +21,22 @@ class Market:
         snapshot = self.marketState.latestMarketSnapshot
         return algoOrders.combine_with_snapshot(snapshot).get_certain_depth(depth)
 
-    def schedule_algorithm_event(self, event: list[TimedAlgorithmEvent]) -> None:
+    def schedule_algorithm_event(self, event: list[PartialMessage]) -> None:
         pass
         # there is gonna be some processing here, or earlier, to get list of messages
         # from the algo and then add them to the algoWaitingMessages
         # cant do anything here until algorithm is implemented
 
-    def process_due_algorithm_events(self, now: datetime) -> None:
+    def process_due_algorithm_events(self, now: datetime) -> list[int]:
         for message in self.marketState.algoWaitingMessages:
             if message.time <= now:
                 self.marketState.algoOrders.add_new_message(message)
 
         algoOrders = self.marketState.algoOrders
-        algoOrders.cross_with_market_snapshot(self.marketState.latestMarketSnapshot)
+        filledOrders = algoOrders.cross_with_market_snapshot(
+            self.marketState.latestMarketSnapshot
+        )
+        return filledOrders
 
     def tick_size(self) -> timedelta:
         return timedelta(seconds=1)
