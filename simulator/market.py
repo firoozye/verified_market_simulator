@@ -16,10 +16,13 @@ class Market:
     def process_snapshot(self, now: datetime, snapshot: Snapshot) -> None:
         self.marketState.latestMarketSnapshot = snapshot
 
-    def get_market_state(self, depth: int) -> Snapshot:
+    def get_market_state(self, depth: int) -> tuple[Snapshot, AlgoMarketOrders]:
         algoOrders = self.marketState.algoOrders
         snapshot = self.marketState.latestMarketSnapshot
-        return algoOrders.combine_with_snapshot(snapshot).get_certain_depth(depth)
+        return (
+            algoOrders.combine_with_snapshot(snapshot).get_certain_depth(depth),
+            algoOrders,
+        )
 
     def schedule_algorithm_event(
         self, event: list[PartialMessage], now: datetime
