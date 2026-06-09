@@ -31,12 +31,13 @@ def parse_snapshot(line: str) -> Snapshot:
 class Streamer:
     next_event: tuple[Message, str]
     latest_snapshot: Snapshot | None
-    last_ask_time: datetime = datetime.fromtimestamp(0)
+    last_ask_time: datetime
 
     def __init__(self, orderbook_path: Path, messages_path: Path):
         self.f_orderbooks: TextIO = open(orderbook_path, "rt")
         self.f_messages: TextIO = open(messages_path, "rt")
         self.latest_snapshot = None
+        self.last_ask_time = datetime.fromtimestamp(0)
 
         msg_line = self.f_messages.readline()
         ob_line = self.f_orderbooks.readline()

@@ -39,7 +39,7 @@ class OrderState(Enum):
 @dataclass(slots=True, frozen=True)
 class AlgoOrder(Order):
     filled_size: int
-    side: MessageDirection
+    direction: MessageDirection
     state: OrderState
 
 
@@ -76,19 +76,6 @@ class Snapshot:
 
 @dataclass(slots=True, frozen=True)
 class VisibleMarketState:
-    algoOrders: Snapshot
-    combinedSnapshot: Snapshot
+    algo_orders: Snapshot
+    combined_snapshot: Snapshot
     pnl: int
-
-
-@dataclass(slots=True, frozen=False)
-class AlgorithmEvent:
-    buy: MessageDirection
-    size: int
-    price: float
-
-
-@dataclass(slots=True, frozen=True)
-class TimedAlgorithmEvent:
-    time: datetime
-    event: AlgorithmEvent

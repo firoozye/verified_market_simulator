@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
+from typing import override
 
 from simulator.models import (
     AlgoOrder,
@@ -63,10 +64,12 @@ class MeanReversionAlgorithm(Algorithm):
         self.budget = 100000 * 10000
         self.position: dict[int, PartialMessage] = {}
 
+    @override
     def get_order_id(self) -> int:
         self.order_id_counter += 1
         return self.order_id_counter
 
+    @override
     def process(
         self,
         now: datetime,
@@ -74,7 +77,7 @@ class MeanReversionAlgorithm(Algorithm):
         filled_orders: list[int],
     ) -> list[PartialMessage]:
         self.on_orders_filled(now, filled_orders)
-        snapshot = visible_market_state.combinedSnapshot
+        snapshot = visible_market_state.combined_snapshot
         if not snapshot or not snapshot.asks or not snapshot.bids:
             return []
 
@@ -85,7 +88,7 @@ class MeanReversionAlgorithm(Algorithm):
         self.prices.append(mid_price)
 
         if len(self.prices) > self.window_size:
-            self.prices.pop(0)
+            _ = self.prices.pop(0)
 
         events: list[PartialMessage] = []
         new_order = Order(1, int(mid_price))
