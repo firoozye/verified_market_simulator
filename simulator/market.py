@@ -45,9 +45,13 @@ class Market:
             self.marketState.algoWaitingMessages.append(message)
 
     def process_due_algorithm_events(self, now: datetime) -> list[int]:
+        remaining_messages: list[Message] = []
         for message in self.marketState.algoWaitingMessages:
             if message.time <= now:
                 self.marketState.algoOrders.add_new_message(message)
+            else:
+                remaining_messages.append(message)
+        self.marketState.algoWaitingMessages = remaining_messages
 
         algoOrders = self.marketState.algoOrders
         filledOrders = algoOrders.cross_with_market_snapshot(

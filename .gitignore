@@ -1,3 +1,4 @@
 *.sock
 __pycache__
 .direnv
+*.pdf
