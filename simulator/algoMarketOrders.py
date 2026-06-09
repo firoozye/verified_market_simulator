@@ -51,3 +51,7 @@ class AlgoMarketOrders:
         # this snapshot includes both Order and OrderWithId, technically it makes no difference,
         # but I can map it later to be only Order if it does.
         return Snapshot(asks=tuple(new_asks), bids=tuple(new_bids))
+
+    def get_immutable_snapshot(self) -> Snapshot:
+        # this includes OrderWithId
+        return Snapshot(asks=tuple(self.asks), bids=tuple(self.bids))

@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from simulator.algoMarketOrders import AlgoMarketOrders
-from simulator.models import MarketState, PartialMessage, Snapshot
+from simulator.models import MarketState, PartialMessage, Snapshot, VisibleMarketState
 
 
 class Market:
@@ -17,12 +17,15 @@ class Market:
     def process_snapshot(self, now: datetime, snapshot: Snapshot) -> None:
         self.marketState.latestMarketSnapshot = snapshot
 
-    def get_market_state(self, depth: int) -> tuple[Snapshot, AlgoMarketOrders]:
+    def get_market_state(self, depth: int) -> VisibleMarketState:
         algoOrders = self.marketState.algoOrders
         snapshot = self.marketState.latestMarketSnapshot
-        return (
-            algoOrders.combine_with_snapshot(snapshot).get_certain_depth(depth),
-            algoOrders,
+        return VisibleMarketState(
+            combinedSnapshot=algoOrders.combine_with_snapshot(
+                snapshot
+            ).get_certain_depth(depth),
+            algoOrders=algoOrders.get_immutable_snapshot(),
+            pnl=algoOrders.pnl,
         )
 
     def schedule_algorithm_event(

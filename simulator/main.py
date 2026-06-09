@@ -20,7 +20,7 @@ try:
                 continue
             market.process_snapshot(c.now(), snapshot)
             market.process_due_algorithm_events(c.now())
-            market_state = market.get_market_state(1)
+            visible_market_state = market.get_market_state(1)
             # algo things
 
             c.advance(market.tick_size())

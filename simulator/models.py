@@ -83,6 +83,13 @@ class MarketState:
     latestMarketSnapshot: Snapshot
 
 
+@dataclass(slots=True, frozen=True)
+class VisibleMarketState:
+    algoOrders: Snapshot
+    combinedSnapshot: Snapshot
+    pnl: int
+
+
 @dataclass(slots=True, frozen=False)
 class AlgorithmEvent:
     buy: MessageDirection
