@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from datetime import datetime
+from typing import override
 
 from simulator.models import (
     AlgoOrder,
@@ -54,21 +55,23 @@ class Algorithm(ABC):
 
 class MeanReversionAlgorithm(Algorithm):
     def __init__(self, window_size: int):
-        self.window_size = window_size
-        self.prices = []
-        self.order_id_counter = 0
+        self.window_size: int = window_size
+        self.prices: list[float] = []
+        self.order_id_counter: int = 0
 
+    @override
     def get_order_id(self) -> int:
         self.order_id_counter += 1
         return self.order_id_counter
 
+    @override
     def process(
         self,
         now: datetime,
         visible_market_state: VisibleMarketState,
         filled_orders: list[int],
     ) -> list[PartialMessage]:
-        snapshot = visible_market_state.combinedSnapshot
+        snapshot = visible_market_state.combined_snapshot
         if not snapshot or not snapshot.asks or not snapshot.bids:
             return []
 
@@ -79,7 +82,7 @@ class MeanReversionAlgorithm(Algorithm):
         self.prices.append(mid_price)
 
         if len(self.prices) > self.window_size:
-            self.prices.pop(0)
+            _ = self.prices.pop(0)
 
         events: list[PartialMessage] = []
 
@@ -108,10 +111,12 @@ class MeanReversionAlgorithm(Algorithm):
 
         return events
 
+    @override
     def on_orders_filled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
         # Handle order fills (e.g., update internal state, log fills, etc.)
         pass
 
+    @override
     def on_orders_canceled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
         # Handle order cancellations (e.g., update internal state, log cancellations, etc.)
         pass

@@ -4,7 +4,7 @@ from simulator.models import Message, MessageDirection, OrderWithId, Snapshot
 
 
 # so this can be extended later to actually do order
-# mathcing on the orders from the algorithm
+# matching on the orders from the algorithm
 class AlgoMarketOrders:
     def __init__(self):
         self.bids: list[OrderWithId] = []
@@ -14,15 +14,15 @@ class AlgoMarketOrders:
     def add_new_message(self, message: Message) -> None:
         # for now lets assume you can only have type of event that is put order
         # impleent other types of messages
-        orderWithId = OrderWithId(
+        order_with_id = OrderWithId(
             size=message.order.size,
             price=message.order.price,
             order_id=message.order_id,
         )
         if message.direction == MessageDirection.SELL:
-            self.asks.append(orderWithId)
+            self.asks.append(order_with_id)
         else:
-            self.bids.append(orderWithId)
+            self.bids.append(order_with_id)
 
     def helper_to_enforce_ordering(self) -> None:
         self.asks.sort(key=lambda x: (x.price, x.size))
@@ -30,19 +30,19 @@ class AlgoMarketOrders:
 
     def cross_with_market_snapshot(self, snapshot: Snapshot) -> list[int]:
         self.helper_to_enforce_ordering()
-        filledOrdersIds: list[int] = []
+        filled_orders_ids: list[int] = []
 
         while len(self.asks) > 0 and self.asks[0].price <= snapshot.bids[0].price:
-            filledOrder = self.asks.pop(0)
-            self.pnl += filledOrder.price * filledOrder.size
-            filledOrdersIds.append(filledOrder.order_id)
+            filled_order = self.asks.pop(0)
+            self.pnl += filled_order.price * filled_order.size
+            filled_orders_ids.append(filled_order.order_id)
 
         while len(self.bids) > 0 and self.bids[0].price >= snapshot.asks[0].price:
-            filledOrder = self.bids.pop(0)
-            self.pnl -= filledOrder.price * filledOrder.size
-            filledOrdersIds.append(filledOrder.order_id)
+            filled_order = self.bids.pop(0)
+            self.pnl -= filled_order.price * filled_order.size
+            filled_orders_ids.append(filled_order.order_id)
 
-        return filledOrdersIds
+        return filled_orders_ids
 
     def combine_with_snapshot(self, snapshot: Snapshot) -> Snapshot:
         self.helper_to_enforce_ordering()
