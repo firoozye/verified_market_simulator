@@ -24,12 +24,12 @@ class AlgoMarketOrders:
         else:
             self.bids.append(order_with_id)
 
-    def helper_to_enforce_ordering(self) -> None:
+    def _enforce_ordering(self) -> None:
         self.asks.sort(key=lambda x: (x.price, x.size))
         self.bids.sort(key=lambda x: (-x.price, x.size))
 
     def cross_with_market_snapshot(self, snapshot: Snapshot) -> list[int]:
-        self.helper_to_enforce_ordering()
+        self._enforce_ordering()
         filled_orders_ids: list[int] = []
 
         while len(self.asks) > 0 and self.asks[0].price <= snapshot.bids[0].price:
@@ -45,7 +45,7 @@ class AlgoMarketOrders:
         return filled_orders_ids
 
     def combine_with_snapshot(self, snapshot: Snapshot) -> Snapshot:
-        self.helper_to_enforce_ordering()
+        self._enforce_ordering()
         new_asks = heapq.merge(self.asks, snapshot.asks, key=lambda order: order.price)
         new_bids = heapq.merge(self.bids, snapshot.bids, key=lambda order: -order.price)
         # this snapshot includes both Order and OrderWithId, technically it makes no difference,

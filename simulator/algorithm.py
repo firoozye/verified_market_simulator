@@ -30,14 +30,6 @@ class Algorithm(ABC):
     ) -> list[PartialMessage]:
         pass
 
-    @abstractmethod
-    def on_orders_filled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
-        pass
-
-    @abstractmethod
-    def on_orders_canceled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
-        pass
-
     def make_partial_message(
         self, side: MessageDirection, size: int, price: int, event_type: EventType
     ) -> PartialMessage:
@@ -110,13 +102,3 @@ class MeanReversionAlgorithm(Algorithm):
                 )
 
         return events
-
-    @override
-    def on_orders_filled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
-        # Handle order fills (e.g., update internal state, log fills, etc.)
-        pass
-
-    @override
-    def on_orders_canceled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
-        # Handle order cancellations (e.g., update internal state, log cancellations, etc.)
-        pass
