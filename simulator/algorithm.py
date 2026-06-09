@@ -30,7 +30,7 @@ class Algorithm(ABC):
         pass
 
     @abstractmethod
-    def on_orders_filled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
+    def on_orders_filled(self, now: datetime, filled_orders: list[int]) -> None:
         pass
 
     @abstractmethod
@@ -38,15 +38,15 @@ class Algorithm(ABC):
         pass
 
     def make_partial_message(
-        self, side: MessageDirection, size: int, price: int, event_type: EventType
+        self, side: MessageDirection, order: Order, event_type: EventType
     ) -> PartialMessage:
-        if size <= 0:
+        if order.size <= 0:
             raise ValueError("Size must be positive")
-        if price <= 0:
+        if order.price <= 0:
             raise ValueError("Price must be positive")
         return PartialMessage(
             direction=side,
-            order=Order(price=price, size=size),
+            order=order,
             order_id=self.get_order_id(),
             event_type=event_type,
         )
@@ -57,6 +57,11 @@ class MeanReversionAlgorithm(Algorithm):
         self.window_size = window_size
         self.prices = []
         self.order_id_counter = 0
+        self.risk_position_cnt = 0
+        self.position_cnt = 0
+        self.risk_budget = 100000 * 10000  # random value
+        self.budget = 100000 * 10000
+        self.position: dict[int, PartialMessage] = {}
 
     def get_order_id(self) -> int:
         self.order_id_counter += 1
@@ -68,6 +73,7 @@ class MeanReversionAlgorithm(Algorithm):
         visible_market_state: VisibleMarketState,
         filled_orders: list[int],
     ) -> list[PartialMessage]:
+        self.on_orders_filled(now, filled_orders)
         snapshot = visible_market_state.combinedSnapshot
         if not snapshot or not snapshot.asks or not snapshot.bids:
             return []
@@ -82,7 +88,7 @@ class MeanReversionAlgorithm(Algorithm):
             self.prices.pop(0)
 
         events: list[PartialMessage] = []
-
+        new_order = Order(1, int(mid_price))
         if len(self.prices) == self.window_size:
             moving_average = sum(self.prices) / self.window_size
 
@@ -92,25 +98,53 @@ class MeanReversionAlgorithm(Algorithm):
             if mid_price < moving_average:
                 # Signal to buy
                 # Placeholder for generating a buy order AlgorithmEvent
-                events.append(
-                    self.make_partial_message(
-                        MessageDirection.BUY, 1, int(mid_price), EventType.SUBMIT_ORDER
-                    )
+                message = self.make_partial_message(
+                    MessageDirection.BUY, new_order, EventType.SUBMIT_ORDER
                 )
+                if self.evaluate_risk_level(message):
+                    self.position[message.order_id] = message
+                    events.append(message)
             elif mid_price > moving_average:
                 # Signal to sell
                 # Placeholder for generating a sell order AlgorithmEvent
-                events.append(
-                    self.make_partial_message(
-                        MessageDirection.SELL, 1, int(mid_price), EventType.SUBMIT_ORDER
-                    )
+                message = self.make_partial_message(
+                    MessageDirection.SELL, new_order, EventType.SUBMIT_ORDER
                 )
+                if self.evaluate_risk_level(message):
+                    self.position[message.order_id] = message
+                    events.append(message)
 
         return events
 
-    def on_orders_filled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
-        # Handle order fills (e.g., update internal state, log fills, etc.)
-        pass
+    def evaluate_risk_level(self, message: PartialMessage) -> bool:
+        order = message.order
+        if (
+            message.direction == MessageDirection.SELL
+            and order.size <= self.risk_position_cnt
+        ):
+            self.risk_position_cnt -= order.size
+            return True
+        if (
+            message.direction == MessageDirection.BUY
+            and order.size * order.price <= self.risk_budget
+        ):
+            self.risk_budget -= order.size * order.price
+            return True
+        return False
+
+    def on_orders_filled(self, now: datetime, filled_orders: list[int]) -> None:
+        for fill in filled_orders:
+            mess: PartialMessage = self.position[fill]
+            order = mess.order
+            del self.position[fill]
+            if mess.direction == MessageDirection.SELL:
+                self.budget += order.price * order.size
+                self.risk_budget += order.price * order.size
+                self.position_cnt -= order.size
+            else:
+                self.budget -= order.size * order.price
+                self.position_cnt += order.size
+                self.risk_position_cnt += order.size
 
     def on_orders_canceled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
         # Handle order cancellations (e.g., update internal state, log cancellations, etc.)

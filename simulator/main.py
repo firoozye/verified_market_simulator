@@ -26,6 +26,11 @@ try:
             algo_event = algo.process(c.now(), visible_market_state, filled_orders)
             market.schedule_algorithm_event(algo_event, c.now())
             c.advance(market.tick_size())
-            print(market.get_market_state(1).pnl)
+            print(
+                market.get_market_state(1).pnl
+                + algo.position_cnt
+                * market.get_market_state(1).combinedSnapshot.bids[0].price
+                + algo.budget
+            )
 except Exception as e:
     print(e)
