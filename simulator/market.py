@@ -7,6 +7,7 @@ from simulator.models import MarketState, PartialMessage, Snapshot
 class Market:
     def __init__(self):
         self.marketState = MarketState(AlgoMarketOrders(), [], Snapshot((), ()))
+        self.algoLatency = timedelta(seconds=2)
         # tbh I don't know how to do it otherwise, to fill it with default values
         pass
 
@@ -27,7 +28,7 @@ class Market:
     def schedule_algorithm_event(
         self, event: list[PartialMessage], now: datetime
     ) -> None:
-        delta = self.tick_size()
+        delta = self.algoLatency
         for partialMessage in event:
             message = partialMessage.to_message(now + delta)
             self.marketState.algoWaitingMessages.append(message)
