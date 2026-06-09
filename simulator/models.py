@@ -2,8 +2,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 
-from algoMarketOrders import AlgoMarketOrders
-
 
 class EventType(Enum):
     SUBMIT_ORDER = 1
@@ -74,13 +72,6 @@ class Snapshot:
 
     def get_certain_depth(self, depth: int) -> "Snapshot":
         return Snapshot(asks=self.asks[:depth], bids=self.bids[:depth])
-
-
-@dataclass(slots=True, frozen=False)
-class MarketState:
-    algoOrders: AlgoMarketOrders
-    algoWaitingMessages: list[Message]
-    latestMarketSnapshot: Snapshot
 
 
 @dataclass(slots=True, frozen=True)

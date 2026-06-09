@@ -1,7 +1,15 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from simulator.algoMarketOrders import AlgoMarketOrders
-from simulator.models import MarketState, PartialMessage, Snapshot, VisibleMarketState
+from simulator.models import Message, PartialMessage, Snapshot, VisibleMarketState
+
+
+@dataclass(slots=True, frozen=False)
+class MarketState:
+    algoOrders: AlgoMarketOrders
+    algoWaitingMessages: list[Message]
+    latestMarketSnapshot: Snapshot
 
 
 class Market:

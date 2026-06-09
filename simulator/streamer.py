@@ -8,11 +8,11 @@ from simulator.models import EventType, Message, MessageDirection, Order, Snapsh
 def parse_message(line: str) -> Message:
     time, event_type, order_id, size, price, direction, *_ = line.strip().split(",")
     return Message(
-        datetime.fromtimestamp(float(time)),
-        EventType(int(event_type)),
-        int(order_id),
-        Order(int(size), int(price)),
-        MessageDirection(int(direction)),
+        time=datetime.fromtimestamp(float(time)),
+        event_type=EventType(int(event_type)),
+        order_id=int(order_id),
+        order=Order(int(size), int(price)),
+        direction=MessageDirection(int(direction)),
     )
 
 
@@ -74,13 +74,12 @@ class Streamer:
         else:
             self._advance_to_now(now)
             return self.latest_snapshot
-    
+
     def __enter__(self):
         return self
-    
+
     def __exit__(self, exc_type, exc_val, exc_tb):  # pyright: ignore[reportMissingParameterType, reportUnknownParameterType]
         self.close()
-
 
     def close(self):
         self.f_orderbooks.close()
