@@ -1,22 +1,26 @@
-= Proposed Architecture
-Currently, we have a data centered architecture where the simulator runs the  event loop based on when it received data from the streamer. To simplify verification, i believe we should run a tick/time based event loop where the simulator manages all time information.
+= Architecture
+
+#outline()
+
+== Main Loop
 
 It would look something like this:
-```python 
-while simulator.is_running():
-    now = clock.now()
-    maybe_snapshot = streamer.next_available(now)
-    simulator.process_snapshot(now, maybe_snapshot)
-    simulator.process_due_algorithm_events(now)
-    visible_market_state = simulator.get_market_state()
-    algoevent = algorithm.process(now, visible_market_state)
-    timed_algoevent = simulator.apply_delay_rules(now, algoevent)
-    simulator.schedule_algorithm_event(timed_algoevent)
-    clock.advance(simulator.tick_size())
+```python
+while market.is_running():
+    snapshot = streamer.next_available(now)
+    if snapshot is None:
+            clock.advance(market.tick_size())
+            continue
+    market.process_snapshot(clock.now(), snapshot)
+    filled_orders = market.process_due_algorithm_events(clock.now())
+    visible_market_state = market.get_market_state(DEPTH)
+    algo_event = algorithm.process(clock.now(), visible_market_state, filled_orders)
+    market.schedule_algorithm_event(algo_event, clock.now())
+    clock.advance(market.tick_size())
 ```
 
 == Clock
-The clock is a simple class that keeps track of the current time and can be advanced by a given amount. It can also provide the current time to the simulator and algorithm.
+The clock is a simple class that keeps track of the current time and can be advanced by a given amount. It can also provide the current time to the market and algorithm.
 
 === Responsibilities
 - Define the current simulation time
@@ -28,36 +32,34 @@ The clock is a simple class that keeps track of the current time and can be adva
 
 === Interface
 ```python
-def now(self) -> ClockTime:
+def now(self) -> datetime:
     # Returns the current simulation time
-def advance(self, delta: TimeDelta) -> None:
+def advance(self, delta: timedelta) -> None:
     # Advances the current time by the given delta
 ```
 
-
 == Streamer
-The streamer sends binary/string data of snapshots to the simulator.
+The streamer sends binary/string data of snapshots to the market.
 
 === Responsibilities
 - Maintain whatever internal state it needs
 - Ingest the data how it wants
-- When asked, provide the simulator with the current snapshot if it has one for the given time.
+- When asked, provide the market with the current snapshot if it has one for the given time.
 - Be deterministic in snapshot order given the same time and data.
 
 
 === Contract
 - Monotonocity: Snapshots are returned in non-decreasing order of time.
-- Non-blocking: The streamer should preferably not blockwhen asked for a snapshot.
-- Time-dependence: The streamer should be initialised with some timing policy so that it knows when to provide snapshots to the simulator. This is important for ensuring that the simulator can run a deterministic event loop based on time.
+- Time-dependence: The streamer should be initialised with some timing policy so that it knows when to provide snapshots to the market. This is important for ensuring that the simulator can run a deterministic event loop based on time.
 
 === Interface
 ```python
-def next_available(self, now: ClockTime) -> Optional[Snapshot]:
+def next_available(self, now: ClockTime) -> Snapshot | None:
     # Return the next available snapshot for the given time, or None if no snapshot is available.
 ```
 
-== Simulator
-The simulator is the main component that runs the event loop and processes snapshots and algorithms.
+== Market
+The market is the main component that runs the event loop and processes snapshots and algorithms.
 
 === Responsibilities
 - Run the main event loop based on the clock.
@@ -68,8 +70,8 @@ The simulator is the main component that runs the event loop and processes snaps
 - Apply delay rules to events if necessary.
 
 === Contract
-- Auditability: The simulator should be able to log all state changes and events for later verification.
-- Determinism: Given the same sequence of snapshots and algorithm events, the simulator should always produce the same market state and outputs.
+- Auditability: The market should be able to log all state changes and events for later verification.
+- Determinism: Given the same sequence of snapshots and algorithm events, the market should always produce the same market state and outputs.
 - Algorithm Interaction: The simulator should correctly process algorithm events and update the market state accordingly.
 
 === Interface
@@ -77,14 +79,12 @@ The simulator is the main component that runs the event loop and processes snaps
 
 def is_running(self) -> bool:
     # Return whether the simulator is still running or has completed processing all snapshots.
-def process_snapshot(self, now: ClockTime, snapshot: Optional[Snapshot]) -> None:
+def process_snapshot(self, now: datetime, snapshot: Snapshot) -> None:
     # Process the given snapshot and update the market state accordingly.
-def get_market_state(self) -> MarketState:
+def get_market_state(self, depth: int) -> VisibleMarketState:
     # Return the current state of the market for the algorithm to use.
-def schedule_algorithm_event(self, event: list[TimedAlgorithmEvent]) -> None:
+def schedule_algorithm_event(self, event: list[PartialMessage], now: datetime) -> None:
     # Schedule the given algorithm event to be processed by the simulator.
-def apply_delay_rules(self, now: ClockTime, event: list[AlgorithmEvent]) -> list[TimedAlgorithmEvent]:
-    # Apply any necessary delay rules to the given algorithm events before processing them.
 
 def process_due_algorithm_events(self, now: ClockTime) -> None:
     # Process any algorithm events that are due at the current time and update the market state accordingly.
@@ -108,7 +108,7 @@ The algorithm is the component that makes trading decisions based on the market 
 
 === Interface
 ```python
-def process(self, now: ClockTime, visible_market_state: MarketState) -> list[AlgorithmEvent]:
+def process(self, now: datetime, visible_market_state: VisibleMarketState) -> list[PartialMessage]:
     # Make trading decisions based on the current market state provided by the simulator.
 ```
 
