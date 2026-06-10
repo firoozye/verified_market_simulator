@@ -11,6 +11,8 @@ from simulator.models import (
     VisibleMarketState,
 )
 
+starting_buget = 1000
+
 
 class Algorithm(ABC):
     @abstractmethod
@@ -60,8 +62,8 @@ class MeanReversionAlgorithm(Algorithm):
         self.order_id_counter = 0
         self.risk_position_cnt = 0
         self.position_cnt = 0
-        self.risk_budget = 100000 * 10000  # random value
-        self.budget = 100000 * 10000
+        self.risk_budget = starting_buget * 10000  # random value
+        self.budget = starting_buget * 10000
         self.position: dict[int, PartialMessage] = {}
 
     @override

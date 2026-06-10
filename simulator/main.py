@@ -1,7 +1,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from simulator.algorithm import MeanReversionAlgorithm
+from simulator.algorithm import MeanReversionAlgorithm, starting_buget
 from simulator.clock import Clock
 from simulator.market import Market
 from simulator.streamer import Streamer
@@ -31,6 +31,7 @@ try:
                 + algo.position_cnt
                 * market.get_market_state(1).combined_snapshot.bids[0].price
                 + algo.budget
+                - starting_buget * 10000
             )
 except Exception as e:
     print(e)
