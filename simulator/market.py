@@ -8,22 +8,30 @@ from simulator.models import Message, PartialMessage, Snapshot, VisibleMarketSta
 @dataclass(slots=True, frozen=False)
 class MarketState:
     algo_orders: AlgoMarketOrders
-    algo_waiting_messages: list[Message]
+    algo_waiting_messages: tuple[Message, ...]
     latest_market_snapshot: Snapshot
 
-
+@dataclass(slots=True, frozen=False)
 class Market:
-    def __init__(self):
-        self.market_state: MarketState = MarketState(AlgoMarketOrders(), [], Snapshot((), ()))
-        self.algo_latency: timedelta = timedelta(seconds=2)
-        # tbh I don't know how to do it otherwise, to fill it with default values
-        pass
 
+    market_state: MarketState = MarketState(AlgoMarketOrders(), (), Snapshot((), ()))
+    algo_latency: timedelta = timedelta(seconds=2)
+    running: bool = True
+    # tbh I don't know how to do it otherwise, to fill it with default values
+    
     def is_running(self) -> bool:
-        return True
+        return self.running
 
-    def process_snapshot(self, _: datetime, snapshot: Snapshot) -> None:
-        self.market_state.latest_market_snapshot = snapshot
+    def process_snapshot(self, _: datetime, snapshot: Snapshot) -> "Market":   
+        return Market(
+            market_state=MarketState(
+                algo_orders=self.market_state.algo_orders,
+                algo_waiting_messages=self.market_state.algo_waiting_messages,
+                latest_market_snapshot=snapshot,
+            ),
+            algo_latency=self.algo_latency,
+            running=self.running,
+        )
 
     def get_market_state(self, depth: int) -> VisibleMarketState:
         algo_orders = self.market_state.algo_orders
@@ -33,31 +41,48 @@ class Market:
                 snapshot
             ).get_certain_depth(depth),
             algo_orders=algo_orders.get_immutable_snapshot(),
-            pnl=algo_orders.pnl,
+            pnl=algo_orders.pnl, 
         )
 
     def schedule_algorithm_event(
-        self, event: list[PartialMessage], now: datetime
-    ) -> None:
-        delta = self.algo_latency
-        for partial_message in event:
-            message = partial_message.to_message(now + delta)
-            self.market_state.algo_waiting_messages.append(message)
+        self, events: list[PartialMessage], now: datetime
+    ) -> "Market":
+        return Market(
+            market_state=MarketState(
+                algo_orders=self.market_state.algo_orders,
+                algo_waiting_messages=tuple(partial_message.to_message(now + self.algo_latency) for partial_message in events),
+                latest_market_snapshot=self.market_state.latest_market_snapshot,
+            ),
+            algo_latency=self.algo_latency,
+            running=self.running,
+        )
 
-    def process_due_algorithm_events(self, now: datetime) -> list[int]:
+    def process_due_algorithm_events(self, now: datetime) -> tuple["Market", list[int]]:
         remaining_messages: list[Message] = []
+        current_algo_orders = self.market_state.algo_orders
         for message in self.market_state.algo_waiting_messages:
             if message.time <= now:
-                self.market_state.algo_orders.add_new_message(message)
+                current_algo_orders = current_algo_orders.add_new_message(message)
             else:
                 remaining_messages.append(message)
-        self.market_state.algo_waiting_messages = remaining_messages
+        #self.market_state.algo_waiting_messages = remaining_messages
 
-        algo_orders = self.market_state.algo_orders
-        filled_orders = algo_orders.cross_with_market_snapshot(
+        
+        current_algo_orders, filled_orders, pnl = current_algo_orders.cross_with_market_snapshot(
             self.market_state.latest_market_snapshot
         )
-        return filled_orders
+        return tuple(
+            Market(
+                market_state=MarketState(
+                    algo_orders=current_algo_orders,
+                    algo_waiting_messages=tuple(remaining_messages),
+                    latest_market_snapshot=self.market_state.latest_market_snapshot,
+                ),
+                algo_latency=self.algo_latency,
+                running=self.running,
+            ),
+            filled_orders,
+        )
 
     def tick_size(self) -> timedelta:
         return timedelta(seconds=1)
