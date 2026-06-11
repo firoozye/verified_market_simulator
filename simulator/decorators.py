@@ -6,3 +6,8 @@ def invariant(description: str):
         func.__invariant_description__ = description
         return func
     return decorator
+
+
+def pure(func):
+    func.__pure__ = True
+    return func
