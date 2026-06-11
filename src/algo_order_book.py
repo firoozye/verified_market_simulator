@@ -1,8 +1,8 @@
 import bisect
 from dataclasses import dataclass
 
-from simulator.models import Message, MessageDirection, OrderWithId, Snapshot
-from simulator.decorators import invariant
+from src.models import Message, MessageDirection, OrderWithId, Snapshot
+from src.decorators import invariant
 
 #A data structure representing the order book formed by the alorithm's orders, and the PnL from those orders. 
 @dataclass(slots=True, frozen=False)

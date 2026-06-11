@@ -1,8 +1,8 @@
 import heapq
-from simulator.models import Snapshot
+from src.models import Snapshot
 
-from simulator.algo_order_book import AlgoOrderBook
-from simulator.decorators import pure
+from src.algo_order_book import AlgoOrderBook
+from src.decorators import pure
 
 
 class MatchingEngine:

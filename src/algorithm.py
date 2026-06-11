@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import override
 
-from simulator.models import (
+from src.models import (
     AlgoOrder,
     EventType,
     MessageDirection,
