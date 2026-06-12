@@ -1,8 +1,8 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
+from src.clock import Clock
 from src.decorators import pure
 from src.market import Market, MarketState
-from src.algo_order_book import AlgoOrderBook
 from src.models import Snapshot, PartialMessage, Message
 from src.matching import MatchingEngine
 
@@ -63,3 +63,7 @@ class Simulator:
             ),
             filled_orders
         )
+
+    @staticmethod
+    def advance_clock(clock: Clock, delta: timedelta) -> Clock:
+        return Clock(time=clock.time + delta)

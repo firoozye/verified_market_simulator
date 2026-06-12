@@ -1,12 +1,12 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 
+@dataclass(frozen=True, slots=True)
 class Clock:
-    def __init__(self, initial: datetime):
-        self.time: datetime = initial
+    time: datetime
 
     def now(self) -> datetime:
         return self.time
 
-    def advance(self, delta: timedelta):
-        self.time += delta
+    
