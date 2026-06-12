@@ -6,7 +6,7 @@ from src.decorators import invariant
 
 
 # A data structure representing the order book formed by the alorithm's orders, and the PnL from those orders.
-@dataclass(slots=True, frozen=False)
+@dataclass(slots=True, frozen=True)
 class AlgoOrderBook:
     bids: tuple[OrderWithId, ...] = ()
     asks: tuple[OrderWithId, ...] = ()
