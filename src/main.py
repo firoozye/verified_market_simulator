@@ -14,8 +14,8 @@ from src.streamer import Streamer
 
 # try:
 with Streamer(
-    Path("data/AAPL_2026-01-07_34140000_57660000_orderbook_10.csv"),
-    Path("data/AAPL_2026-01-07_34140000_57660000_message_10.csv"),
+    Path("data/AAPL_2026-01-09_34140000_57660000_orderbook_10.csv"),
+    Path("data/AAPL_2026-01-09_34140000_57660000_message_10.csv"),
 ) as streamer:
     clock = Clock(time=datetime.fromtimestamp(34140))
     market = Market()

@@ -11,14 +11,16 @@ from src.models.models import (
     VisibleMarketState,
 )
 
+"""DONE BY AI - WILL REWRITE SOMETIME"""
+
 
 @dataclass(slots=True, frozen=True)
 class MeanReversionState:
-    window_size: int = 20
-    deviation_threshold: int = int(0.3 * 10000)
+    window_size: int = 1000
+    deviation_threshold: int = int(0.6 * 10000)
 
     # Dynamic Sizing: Buy using 20% of available budget
-    capital_fraction: float = 0.2
+    capital_fraction: float = 0.02
     # Time-to-Live for orders in ticks before they are considered stale
     max_order_age: int = 5
 
