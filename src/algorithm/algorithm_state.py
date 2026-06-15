@@ -1,8 +1,7 @@
 from dataclasses import dataclass, replace
 from typing import override
 
-from src.exceptions.invalidAlgoDecision import InvalidAlgoDecision
-from src.models.models import EventType, MessageDirection, PartialMessage
+from src.models.models import EventType, MessageDirection, Order, PartialMessage
 from src.models.order_book import OrderBook
 
 
@@ -30,19 +29,7 @@ class RiskLevels:
         else:
             return self.get_budget >= order.price * order.size
 
-    def update_risk_levels(
-        self, message: PartialMessage, orderBook: OrderBook
-    ) -> "RiskLevels":
-        if self.check_risk_levels(message):
-            raise InvalidAlgoDecision(
-                "Submited Order is outside algorithm set risk levels"
-            )
-        if message.event_type == EventType.SUBMIT_ORDER:
-            return self.__update_risk_levels_for_submit_order(message)
-        else:
-            return self.__update_risk_levels_for_cancel(message, orderBook)
-
-    def __update_risk_levels_for_submit_order(
+    def update_risk_levels_for_submit_order(
         self, message: PartialMessage
     ) -> "RiskLevels":
         order = message.order
@@ -52,18 +39,13 @@ class RiskLevels:
             cost = order.size * order.price
             return replace(self, lockedCapital=self.lockedCapital + cost)
 
-    def __update_risk_levels_for_cancel(
-        self, message: PartialMessage, orderBook: OrderBook
+    def update_risk_levels_for_cancel(
+        self, order: Order, direction: MessageDirection
     ) -> "RiskLevels":
-        cancelled_order = orderBook.get_order_with_id(message.order_id)
-        if cancelled_order is None:
-            return self
-        if message.direction == MessageDirection.SELL:
-            return replace(
-                self, lockedPosition=self.lockedPosition - cancelled_order.size
-            )
+        if direction == MessageDirection.SELL:
+            return replace(self, lockedPosition=self.lockedPosition - order.size)
         else:
-            cost = cancelled_order.price * cancelled_order.size
+            cost = order.price * order.size
             return replace(self, lockedCapital=self.lockedCapital - cost)
 
 
@@ -73,7 +55,25 @@ class AlgorithmState(OrderBook[RiskLevels]):
         return self.stats.check_risk_levels(message)
 
     @override
-    def add_new_message(self, message: PartialMessage) -> OrderBook:
-        updated_stats = self.stats.update_risk_levels(message, self)
-        updated_state = super().add_new_message(message)
-        return replace(updated_state, stats=updated_stats)
+    def submit_order_type(self, message: PartialMessage) -> OrderBook:
+        updatedStats = self.stats.update_risk_levels_for_submit_order(message)
+        updatedState = super().submit_order_type(message)
+        return replace(updatedState, stats=updatedStats)
+
+    @override
+    def cancel_type(self, message: PartialMessage) -> OrderBook:
+        return self
+        # because it what we want to do, but there is delay so the
+        # cancel might fail
+
+    def on_filled_order(self, filledOrderId: int) -> OrderBook:
+        pass
+
+    def on_cancelled_order(self, cancelledOrderId: int) -> OrderBook:
+        maybeOrder = self.get_order_with_id(cancelledOrderId)
+        if maybeOrder is None:
+            return self
+        order, direction = maybeOrder
+        updatedStats = self.stats.update_risk_levels_for_cancel(order, direction)
+        updatedState = super().cancel_type(order.order_id, direction)
+        return replace(updatedState, stats=updatedStats)

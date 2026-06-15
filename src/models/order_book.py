@@ -27,7 +27,7 @@ class OrderBook(ABC, Generic[Stats]):
         if message.event_type == EventType.SUBMIT_ORDER:
             return self.submit_order_type(message)
         if message.event_type == EventType.CANCEL:
-            return self.cancel_type(message)
+            return self.cancel_type(message.order_id, message.direction)
         raise ValueError("Unknown event_type for a message")
 
     def submit_order_type(self, message: PartialMessage) -> "OrderBook":
@@ -45,19 +45,15 @@ class OrderBook(ABC, Generic[Stats]):
             bisect.insort(new_list, order_with_id, key=lambda x: (-x.price, x.size))
             return replace(self, bids=tuple(new_list))
 
-    def cancel_type(self, message: PartialMessage) -> "OrderBook":
-        if message.direction == MessageDirection.SELL:
-            new_list = [
-                order for order in self.asks if order.order_id != message.order_id
-            ]
+    def cancel_type(self, order_id: int, direction: MessageDirection) -> "OrderBook":
+        if direction == MessageDirection.SELL:
+            new_list = [order for order in self.asks if order.order_id != order_id]
             return replace(
                 self,
                 asks=tuple(new_list),
             )
         else:
-            new_list = [
-                order for order in self.bids if order.order_id != message.order_id
-            ]
+            new_list = [order for order in self.bids if order.order_id != order_id]
             return replace(
                 self,
                 bids=tuple(new_list),
