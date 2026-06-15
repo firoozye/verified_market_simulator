@@ -40,7 +40,7 @@ class SnapshotEvent(Event):
 
 @dataclass(slots=True, frozen=True, kw_only=True)
 class AlgorithmWakeUp(Event):
-    priority: int = 2
+    priority: int = 4
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -49,7 +49,8 @@ class AlgorithmActions(Event):
     priority: int = 2
 
 
-ALGORITHM_WAKEUP_PERIOD = timedelta(seconds=1)
+# If set to 0 then algorithm will run on every tick
+ALGORITHM_WAKEUP_PERIOD = timedelta(seconds=0)
 ALGORITHM_LATENCY = timedelta(microseconds=5)
 has_market_updated_since_algo = False
 event_queue: list[Event] = []
@@ -96,6 +97,12 @@ with Streamer(
                             time=next_snapshot[1].time,
                         ),
                     )
+                    if ALGORITHM_WAKEUP_PERIOD == timedelta(0):
+                        if next_snapshot[1].time != time:
+                            heappush(
+                                event_queue,
+                                AlgorithmWakeUp(time=time),
+                            )
                 else:
                     print("Out of data")
                     event_queue = []
@@ -115,12 +122,11 @@ with Streamer(
                     filled_orders = []
                     market_bar = None
 
-                heappush(
-                    event_queue,
-                    AlgorithmWakeUp(
-                        time=time + ALGORITHM_WAKEUP_PERIOD - ALGORITHM_LATENCY
-                    ),
-                )
+                if ALGORITHM_WAKEUP_PERIOD != timedelta(0):
+                    heappush(
+                        event_queue,
+                        AlgorithmWakeUp(time=time + ALGORITHM_WAKEUP_PERIOD),
+                    )
             case AlgorithmActions(time=time, messages=messages):
                 market, f = Simulator.process_algorithm_events(market, messages, time)
                 filled_orders += f
