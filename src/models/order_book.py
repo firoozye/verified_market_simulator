@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from typing import Generic, TypeVar
 
 from src.decorators import invariant
-from src.models import Message, MessageDirection, OrderWithId, Snapshot
+from src.models.models import Message, MessageDirection, OrderWithId, Snapshot
 
 Stats = TypeVar("Stats")
 

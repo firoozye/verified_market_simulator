@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from typing import Generic, TypeVar
 
 from src.algorithm.algorithm_state import AlgorithmState
-from src.models import PartialMessage, VisibleMarketState
+from src.models.models import PartialMessage, VisibleMarketState
 
 State = TypeVar("State", bound=AlgorithmState)
 

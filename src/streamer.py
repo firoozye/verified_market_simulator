@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from src.models import EventType, Message, MessageDirection, Order, Snapshot
+from src.models.models import EventType, Message, MessageDirection, Order, Snapshot
 
 
 def parse_message(line: str) -> Message:

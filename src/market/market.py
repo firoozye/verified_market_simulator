@@ -1,9 +1,9 @@
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from src.algo_order_book import AlgoOrderBook
-from src.matching import MatchingEngine
-from src.models import Message, Snapshot, VisibleMarketState
+from src.market.matching import MatchingEngine
+from src.models.models import Message, Snapshot, VisibleMarketState
+from src.models.order_book import AlgoOrderBook
 
 
 @dataclass(slots=True, frozen=False)

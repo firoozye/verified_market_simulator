@@ -3,7 +3,7 @@ from pathlib import Path
 
 from src.algorithm import MeanReversionAlgorithm
 from src.clock import Clock
-from src.market import Market
+from src.market.market import Market
 from src.simulator import Simulator
 from src.streamer import Streamer
 
@@ -22,7 +22,9 @@ with Streamer(
             clock = Simulator.advance_clock(clock, market.tick_size())
             continue
         market = Simulator.process_snapshot(market, clock.now(), snapshot)
-        market, filled_orders = Simulator.process_due_algorithm_events(market, clock.now())
+        market, filled_orders = Simulator.process_due_algorithm_events(
+            market, clock.now()
+        )
         visible_market_state = market.get_market_state(1)
         algo_event = algo.process(clock.now(), visible_market_state, filled_orders)
         market = Simulator.schedule_algorithm_event(market, algo_event, clock.now())

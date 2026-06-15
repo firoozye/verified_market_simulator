@@ -1,23 +1,32 @@
 from dataclasses import dataclass
 
-from src.models import OrderWithId, PartialMessage
+from src.models.models import OrderWithId, PartialMessage
 
 
 @dataclass(slots=True, frozen=True)
 class AlgorithmState:
-    cash: int
-    lockedCapital: int
-    available_budget: int
-    orders: tuple[OrderWithId]
+    capital: int
+    lockedCapital: int = 0
+    position: int = 0
+    lockedPosition: int = 0
+    buy_orders: tuple[OrderWithId, ...] = ()
+    sell_order: tuple[OrderWithId, ...] = ()
 
-    def get_submited_orders(self) -> tuple[OrderWithId]:
-        pass
+    def get_budget(self) -> int:
+        return self.capital - self.lockedCapital
 
+    def get_selling_power(self) -> int:
+        return self.position - self.lockedPosition
+
+    # throws exception when no order with orderId can be found
     def get_order_with_id(self, orderId: int) -> OrderWithId:
-        pass
+        for order in self.orders:
+            if order.order_id == orderId:
+                return order
+        raise ValueError(f"No order with id: {orderId}")
 
     def add_order(self, partialMessage: PartialMessage) -> "AlgorithmState":
-        pass
+        
 
     def remove_order(self, orderId: int) -> "AlgorithmState":
         pass
