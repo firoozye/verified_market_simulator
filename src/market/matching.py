@@ -1,8 +1,9 @@
 import heapq
 
 from src.decorators import pure
+from src.market.algo_order_book import AlgoOrderBook
+from src.market.algo_stats import Pnl
 from src.models.models import Snapshot
-from src.models.order_book import AlgoOrderBook
 
 
 class MatchingEngine:
@@ -31,7 +32,7 @@ class MatchingEngine:
         new_state = AlgoOrderBook(
             bids=tuple(remaining_bids),
             asks=tuple(remaining_asks),
-            pnl=algo_order_book.pnl + pnl_delta,
+            stats=Pnl(algo_order_book.stats.pnl + pnl_delta),
         )
 
         return new_state, filled_orders_ids, pnl_delta

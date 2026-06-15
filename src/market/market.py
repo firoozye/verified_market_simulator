@@ -1,9 +1,10 @@
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from src.market.algo_order_book import AlgoOrderBook
+from src.market.algo_stats import Pnl
 from src.market.matching import MatchingEngine
 from src.models.models import Message, Snapshot, VisibleMarketState
-from src.models.order_book import AlgoOrderBook
 
 
 @dataclass(slots=True, frozen=False)
@@ -17,7 +18,7 @@ class MarketState:
 class Market:
     market_state: MarketState = field(
         default_factory=lambda: MarketState(
-            AlgoOrderBook(), tuple(), Snapshot(tuple(), tuple())
+            AlgoOrderBook(stats=Pnl()), tuple(), Snapshot(tuple(), tuple())
         )
     )
     algo_latency: timedelta = timedelta(seconds=2)
@@ -35,7 +36,7 @@ class Market:
         return VisibleMarketState(
             combined_snapshot=combined_snapshot.get_certain_depth(depth),
             algo_order_snapshot=algo_order_book.get_immutable_snapshot(),
-            pnl=algo_order_book.pnl,
+            pnl=algo_order_book.stats.pnl,
         )
 
     def tick_size(self) -> timedelta:
