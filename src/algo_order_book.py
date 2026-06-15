@@ -1,6 +1,6 @@
 import bisect
 from abc import ABC
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Generic, TypeVar
 
 from src.decorators import invariant
@@ -28,11 +28,11 @@ class AlgoOrderBook(ABC, Generic[Stats]):
         if message.direction == MessageDirection.SELL:
             new_list = list(self.asks)
             bisect.insort(new_list, order_with_id, key=lambda x: (x.price, x.size))
-            return AlgoOrderBook(bids=self.bids, asks=tuple(new_list), stats=self.stats)
+            return replace(self, asks=tuple(new_list))
         else:
             new_list = list(self.bids)
             bisect.insort(new_list, order_with_id, key=lambda x: (-x.price, x.size))
-            return AlgoOrderBook(bids=tuple(new_list), asks=self.asks, stats=self.stats)
+            return replace(self, bids=tuple(new_list))
 
     def get_immutable_snapshot(self) -> Snapshot:
         # this includes OrderWithId
