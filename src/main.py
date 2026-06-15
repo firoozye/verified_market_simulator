@@ -6,7 +6,7 @@ from pathlib import Path
 
 from src.algorithm import STARTING_BUDGET, MeanReversionAlgorithm
 from src.market import Market
-from src.models import PartialMessage, Snapshot
+from src.models import Message, PartialMessage, Snapshot
 from src.simulator import Simulator
 from src.streamer import Streamer
 
@@ -34,6 +34,7 @@ class Event:
 @dataclass(slots=True, frozen=True, kw_only=True)
 class SnapshotEvent(Event):
     snapshot: Snapshot
+    message: Message
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -66,15 +67,15 @@ with Streamer(
         raise Exception("No initial data???")
     heappush(
         event_queue,
-        SnapshotEvent(snapshot=snapshot[0], time=snapshot[1]),
+        SnapshotEvent(snapshot=snapshot[0], message=snapshot[1], time=snapshot[1].time),
     )
-    heappush(event_queue, AlgorithmWakeUp(time=snapshot[1]))
+    heappush(event_queue, AlgorithmWakeUp(time=snapshot[1].time))
 
     while len(event_queue) > 0:
         event = heappop(event_queue)
 
         match event:
-            case SnapshotEvent(snapshot=snapshot, time=time):
+            case SnapshotEvent(snapshot=snapshot, message=message, time=time):
                 market = Simulator.process_snapshot(market, time, snapshot)
 
                 snapshot = s.get_next()
@@ -84,7 +85,8 @@ with Streamer(
                         event_queue,
                         SnapshotEvent(
                             snapshot=snapshot[0],
-                            time=snapshot[1],
+                            message=snapshot[1],
+                            time=snapshot[1].time,
                         ),
                     )
                 else:
