@@ -1,37 +1,128 @@
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from heapq import heappop, heappush
+from itertools import count
 from pathlib import Path
 
 from src.algorithm import STARTING_BUDGET, MeanReversionAlgorithm
-from src.clock import Clock
 from src.market import Market
+from src.models import PartialMessage, Snapshot
 from src.simulator import Simulator
 from src.streamer import Streamer
+
+event_counter = count()
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class Event:
+    time: datetime
+    priority: int = 3
+
+    _id: int = field(
+        default_factory=lambda: next(event_counter), init=False, compare=False
+    )
+
+    def __lt__(self, other: "Event"):
+        # time -> priority -> age
+        if self.time != other.time:
+            return self.time < other.time
+        if self.priority != other.priority:
+            return self.priority < other.priority
+        return self._id < other._id
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class SnapshotEvent(Event):
+    snapshot: Snapshot
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class AlgorithmWakeUp(Event):
+    priority: int = 2
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class AlgorithmActions(Event):
+    messages: list[PartialMessage]
+    priority: int = 2
+
+
+ALGORITHM_WAKEUP_PERIOD = timedelta(seconds=1)
+ALGORITHM_LATENCY = timedelta(microseconds=5)
+has_market_updated_since_algo = False
+event_queue: list[Event] = []
+
+market = Market()
+algorithm = MeanReversionAlgorithm(20)
+filled_orders: list[int] = []
+
 
 with Streamer(
     Path("data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv"),
     Path("data/AAPL_2026-01-02_34140000_57660000_message_10.csv"),
-) as streamer:
-    clock = Clock(time=datetime.fromtimestamp(34140))
-    market = Market()
-    algo = MeanReversionAlgorithm(20)
+) as s:
+    snapshot = s.get_next()
+    if snapshot is None:
+        raise Exception("No initial data???")
+    heappush(
+        event_queue,
+        SnapshotEvent(snapshot=snapshot[0], time=snapshot[1]),
+    )
+    heappush(event_queue, AlgorithmWakeUp(time=snapshot[1]))
 
-    while market.is_running():
-        snapshot = streamer.next_available_snapshot(clock.now())
-        if snapshot is None:
-            clock = Simulator.advance_clock(clock, market.tick_size())
-            continue
-        market = Simulator.process_snapshot(market, clock.now(), snapshot)
-        market, filled_orders = Simulator.process_due_algorithm_events(
-            market, clock.now()
-        )
-        visible_market_state = market.get_market_state(1)
-        algo_event = algo.process(clock.now(), visible_market_state, filled_orders)
-        market = Simulator.schedule_algorithm_event(market, algo_event, clock.now())
-        clock = Simulator.advance_clock(clock, market.tick_size())
-        print(
-            market.get_market_state(1).pnl
-            + algo.position_cnt
-            * market.get_market_state(1).combined_snapshot.bids[0].price
-            + algo.budget
-            - STARTING_BUDGET * 10000
-        )
+    while len(event_queue) > 0:
+        event = heappop(event_queue)
+
+        match event:
+            case SnapshotEvent(snapshot=snapshot, time=time):
+                market = Simulator.process_snapshot(market, time, snapshot)
+
+                snapshot = s.get_next()
+                if snapshot is not None:
+                    has_market_updated_since_algo = True
+                    heappush(
+                        event_queue,
+                        SnapshotEvent(
+                            snapshot=snapshot[0],
+                            time=snapshot[1],
+                        ),
+                    )
+                else:
+                    print("Out of data")
+                    event_queue = []
+            case AlgorithmWakeUp(time=time):
+                if has_market_updated_since_algo:
+                    has_market_updated_since_algo = False
+
+                    messages = algorithm.process(
+                        time, market.get_market_state(1), filled_orders
+                    )
+                    heappush(
+                        event_queue,
+                        AlgorithmActions(
+                            time=time + ALGORITHM_LATENCY, messages=messages
+                        ),
+                    )
+                    filled_orders = []
+
+                heappush(
+                    event_queue,
+                    AlgorithmWakeUp(
+                        time=time + ALGORITHM_WAKEUP_PERIOD - ALGORITHM_LATENCY
+                    ),
+                )
+            case AlgorithmActions(time=time, messages=messages):
+                market, f = Simulator.process_algorithm_events(market, messages, time)
+                filled_orders += f
+
+                print(
+                    market.get_market_state(1).pnl
+                    + algorithm.position_cnt
+                    * market.get_market_state(1).combined_snapshot.bids[0].price
+                    + algorithm.budget
+                    - STARTING_BUDGET * 10000
+                )
+            case _:
+                raise Exception("Event not subclassed???")
+
+    pass

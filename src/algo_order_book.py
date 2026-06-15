@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from src.models import Message, MessageDirection, OrderWithId, Snapshot
 from src.decorators import invariant
 
-#A data structure representing the order book formed by the alorithm's orders, and the PnL from those orders. 
-@dataclass(slots=True, frozen=False)
+
+# A data structure representing the order book formed by the alorithm's orders, and the PnL from those orders.
+@dataclass(slots=True, frozen=True)
 class AlgoOrderBook:
     bids: tuple[OrderWithId, ...] = ()
     asks: tuple[OrderWithId, ...] = ()
@@ -28,9 +29,6 @@ class AlgoOrderBook:
             new_list = list(self.bids)
             bisect.insort(new_list, order_with_id, key=lambda x: (-x.price, x.size))
             return AlgoOrderBook(bids=tuple(new_list), asks=self.asks, pnl=self.pnl)
-
-
-
 
     def get_immutable_snapshot(self) -> Snapshot:
         # this includes OrderWithId
