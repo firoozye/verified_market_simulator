@@ -76,7 +76,13 @@ class OrderBook(ABC, Generic[Stats]):
             None,
         )
 
-    def get_order_with_id(self, order_id: int) -> OrderWithId | None:
-        in_asks = OrderBook.__get_order_from_tuple(self.asks, order_id)
-        in_bids = OrderBook.__get_order_from_tuple(self.bids, order_id)
-        return in_asks or in_bids
+    def get_order_with_id(
+        self, order_id: int
+    ) -> tuple[OrderWithId, MessageDirection] | None:
+        if order := OrderBook.__get_order_from_tuple(self.asks, order_id):
+            return order, MessageDirection.SELL
+
+        if order := OrderBook.__get_order_from_tuple(self.bids, order_id):
+            return order, MessageDirection.BUY
+
+        return None
