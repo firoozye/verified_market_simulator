@@ -66,3 +66,17 @@ class OrderBook(ABC, Generic[Stats]):
     def get_immutable_snapshot(self) -> Snapshot:
         # this includes OrderWithId
         return Snapshot(asks=tuple(self.asks), bids=tuple(self.bids))
+
+    @staticmethod
+    def __get_order_from_tuple(
+        orders: tuple[OrderWithId, ...], order_id: int
+    ) -> OrderWithId | None:
+        return next(
+            (order for order in orders if order.order_id == order_id),
+            None,
+        )
+
+    def get_order_with_id(self, order_id: int) -> OrderWithId | None:
+        in_asks = OrderBook.__get_order_from_tuple(self.asks, order_id)
+        in_bids = OrderBook.__get_order_from_tuple(self.bids, order_id)
+        return in_asks or in_bids
