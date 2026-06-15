@@ -4,7 +4,7 @@ from src.clock import Clock
 from src.decorators import pure
 from src.market.market import Market, MarketState
 from src.market.matching import MatchingEngine
-from src.models.models import Message, PartialMessage, Snapshot
+from src.models.models import EventType, Message, PartialMessage, Snapshot
 
 
 class Simulator:
@@ -44,14 +44,17 @@ class Simulator:
     @pure
     def process_due_algorithm_events(
         market: Market, now: datetime
-    ) -> tuple["Market", list[int]]:
+    ) -> tuple["Market", list[int], list[int]]:
         remaining_messages: list[Message] = []
         current_algo_order_book = market.market_state.algo_order_book
+        cancelled_orders: list[int] = []
         for message in market.market_state.algo_waiting_messages:
             if message.time <= now:
                 current_algo_order_book = current_algo_order_book.add_new_message(
                     message
                 )
+                if message.event_type == EventType.CANCEL:
+                    cancelled_orders.append(message.order_id)
             else:
                 remaining_messages.append(message)
 
@@ -71,6 +74,7 @@ class Simulator:
                 running=market.running,
             ),
             filled_orders,
+            cancelled_orders,
         )
 
     @staticmethod

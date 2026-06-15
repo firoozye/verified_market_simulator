@@ -14,8 +14,8 @@ from src.streamer import Streamer
 
 # try:
 with Streamer(
-    Path("data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv"),
-    Path("data/AAPL_2026-01-02_34140000_57660000_message_10.csv"),
+    Path("data/AAPL_2026-01-07_34140000_57660000_orderbook_10.csv"),
+    Path("data/AAPL_2026-01-07_34140000_57660000_message_10.csv"),
 ) as streamer:
     clock = Clock(time=datetime.fromtimestamp(34140))
     market = Market()
@@ -30,12 +30,15 @@ with Streamer(
             clock = Simulator.advance_clock(clock, market.tick_size())
             continue
         market = Simulator.process_snapshot(market, clock.now(), snapshot)
-        market, filled_orders = Simulator.process_due_algorithm_events(
+        market, filledOrders, cancelledOrders = Simulator.process_due_algorithm_events(
             market, clock.now()
         )
         visible_market_state = market.get_market_state(1)
         userState, algoRiskState = algo.internal_on_filled_orders(
-            userState, filled_orders, algoRiskState
+            userState, filledOrders, algoRiskState
+        )
+        userState, algoRiskState = algo.internal_on_cancelled_order(
+            userState, cancelledOrders, algoRiskState
         )
         algo_orders, userState, algoRiskState = algo.internal_process(
             userState, visible_market_state, algoRiskState
