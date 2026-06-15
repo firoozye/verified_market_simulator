@@ -11,13 +11,13 @@ Stats = TypeVar("Stats")
 
 # A data structure representing the order book formed by the alorithm's orders, and the PnL from those orders.
 @dataclass(slots=True, frozen=True)
-class AlgoOrderBook(ABC, Generic[Stats]):
+class OrderBook(ABC, Generic[Stats]):
     stats: Stats
     bids: tuple[OrderWithId, ...] = ()
     asks: tuple[OrderWithId, ...] = ()
 
     @invariant("Maintains a sorted list of bids and asks")
-    def add_new_message(self, message: Message) -> "AlgoOrderBook":
+    def add_new_message(self, message: Message) -> "OrderBook":
         # for now lets assume you can only have type of event that is put order
         # impleent other types of messages
         order_with_id = OrderWithId(
