@@ -1,42 +1,61 @@
 from abc import ABC, abstractmethod
 from typing import Generic, TypeVar
 
-from src.algorithm.algorithm_state import AlgorithmState
+from src.algorithm.algorithm_risk_state import AlgorithmRiskState
 from src.models.models import PartialMessage, VisibleMarketState
 
-State = TypeVar("State", bound=AlgorithmState)
+UserState = TypeVar("UserState")
 
 
-class Algorithm(ABC, Generic[State]):
+class Algorithm(ABC, Generic[UserState]):
     def internal_process(
-        self, state: State, visibleMarketState: VisibleMarketState
-    ) -> tuple[list[PartialMessage], State]:
-        return self.process(state, visibleMarketState)
+        self,
+        state: UserState,
+        visibleMarketState: VisibleMarketState,
+        algorithmRiskState: AlgorithmRiskState,
+    ) -> tuple[list[PartialMessage], UserState, AlgorithmRiskState]:
+        messages, newState = self.process(state, visibleMarketState, algorithmRiskState)
+        for message in messages:
+            algorithmRiskState = algorithmRiskState.add_new_message(message)
+        return messages, newState, algorithmRiskState
 
-    def internal_on_filled_orders(self, state: State, filledOrders: list[int]) -> State:
-        # logic logic
-        for order_id in filledOrders:
-            state = self.on_filled_order(state, order_id)
-        return state
+    def internal_on_filled_orders(
+        self,
+        state: UserState,
+        filledOrders: list[int],
+        algorithmRiskState: AlgorithmRiskState,
+    ) -> tuple[UserState, AlgorithmRiskState]:
+        newState = state
+        for orderId in filledOrders:
+            newState = self.on_filled_order(newState, orderId)
+            algorithmRiskState = algorithmRiskState.on_filled_order(orderId)
+        return newState, algorithmRiskState
 
     def internal_on_cancelled_order(
-        self, state: State, cancelledOrders: list[int]
-    ) -> State:
-        # logic logic
-        for order_id in cancelledOrders:
-            state = self.on_cancelled_order(state, order_id)
-        return state
+        self,
+        state: UserState,
+        cancelledOrders: list[int],
+        algorithmRiskState: AlgorithmRiskState,
+    ) -> tuple[UserState, AlgorithmRiskState]:
+        newState = state
+        for orderId in cancelledOrders:
+            newState = self.on_cancelled_order(newState, orderId)
+            algorithmRiskState = algorithmRiskState.on_cancelled_order(orderId)
+        return newState, algorithmRiskState
 
     @abstractmethod
     def process(
-        self, state: State, visibleMarketState: VisibleMarketState
-    ) -> tuple[list[PartialMessage], State]:
+        self,
+        state: UserState,
+        visibleMarketState: VisibleMarketState,
+        algorithmRiskState: AlgorithmRiskState,
+    ) -> tuple[list[PartialMessage], UserState]:
         pass
 
     @abstractmethod
-    def on_filled_order(self, state: State, filledOrder: int) -> State:
+    def on_filled_order(self, state: UserState, filledOrder: int) -> UserState:
         pass
 
     @abstractmethod
-    def on_cancelled_order(self, state: State, cancelledOrder: int) -> State:
+    def on_cancelled_order(self, state: UserState, cancelledOrder: int) -> UserState:
         pass

@@ -1,6 +1,7 @@
 from dataclasses import dataclass, replace
-from typing import override
+from typing import Self, override
 
+from src.exceptions.invalidAlgoDecision import InvalidAlgoDecision
 from src.models.models import EventType, MessageDirection, Order, PartialMessage
 from src.models.order_book import OrderBook
 
@@ -67,23 +68,27 @@ class RiskLevels:
 
 
 @dataclass(slots=True, frozen=True)
-class AlgorithmState(OrderBook[RiskLevels]):
+class AlgorithmRiskState(OrderBook[RiskLevels]):
     def check_risk(self, message: PartialMessage) -> bool:
         return self.stats.check_risk_levels(message)
 
     @override
-    def submit_order_type(self, message: PartialMessage) -> OrderBook:
+    def submit_order_type(self, message: PartialMessage) -> Self:
+        if not self.check_risk(message):
+            raise InvalidAlgoDecision(
+                "Users order exceeded the availabel budget or risk levels"
+            )
         updatedStats = self.stats.update_risk_levels_for_submit_order(message)
         updatedState = super().submit_order_type(message)
         return replace(updatedState, stats=updatedStats)
 
     @override
-    def cancel_type(self, message: PartialMessage) -> OrderBook:
+    def cancel_type(self, order_id: int, direction: MessageDirection) -> Self:
         return self
-        # because it what we want to do, but there is delay so the
+        # because this is what we want to do, but there is delay so the
         # cancel might fail
 
-    def on_filled_order(self, filledOrderId: int) -> OrderBook:
+    def on_filled_order(self, filledOrderId: int) -> Self:
         maybeOrder = self.get_order_with_id(filledOrderId)
         if maybeOrder is None:
             raise ValueError(
@@ -95,7 +100,7 @@ class AlgorithmState(OrderBook[RiskLevels]):
         # cancel, because technically filling smth is also just getting rid of it from our book
         return replace(updatedState, stats=updatedStats)
 
-    def on_cancelled_order(self, cancelledOrderId: int) -> OrderBook:
+    def on_cancelled_order(self, cancelledOrderId: int) -> Self:
         maybeOrder = self.get_order_with_id(cancelledOrderId)
         if maybeOrder is None:
             return self
