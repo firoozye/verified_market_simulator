@@ -1,0 +1,2 @@
+class InvalidAlgoDecision(Exception):
+    pass
