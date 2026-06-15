@@ -6,6 +6,7 @@ from pathlib import Path
 
 from src.algorithm import STARTING_BUDGET, MeanReversionAlgorithm
 from src.market import Market
+from src.market_bar import MarketBar
 from src.models import Message, PartialMessage, Snapshot
 from src.simulator import Simulator
 from src.streamer import Streamer
@@ -56,6 +57,7 @@ event_queue: list[Event] = []
 market = Market()
 algorithm = MeanReversionAlgorithm(20)
 filled_orders: list[int] = []
+market_bar: MarketBar | None = None
 
 
 with Streamer(
@@ -78,15 +80,20 @@ with Streamer(
             case SnapshotEvent(snapshot=snapshot, message=message, time=time):
                 market = Simulator.process_snapshot(market, time, snapshot)
 
-                snapshot = s.get_next()
-                if snapshot is not None:
+                if market_bar is not None:
+                    market_bar = market_bar.add_new_message(message)
+                else:
+                    market_bar = MarketBar.create_from_message(message)
+
+                next_snapshot = s.get_next()
+                if next_snapshot is not None:
                     has_market_updated_since_algo = True
                     heappush(
                         event_queue,
                         SnapshotEvent(
-                            snapshot=snapshot[0],
-                            message=snapshot[1],
-                            time=snapshot[1].time,
+                            snapshot=next_snapshot[0],
+                            message=next_snapshot[1],
+                            time=next_snapshot[1].time,
                         ),
                     )
                 else:
@@ -97,7 +104,7 @@ with Streamer(
                     has_market_updated_since_algo = False
 
                     messages = algorithm.process(
-                        time, market.get_market_state(1), filled_orders
+                        time, market.get_market_state(1), filled_orders, market_bar
                     )
                     heappush(
                         event_queue,
@@ -106,6 +113,7 @@ with Streamer(
                         ),
                     )
                     filled_orders = []
+                    market_bar = None
 
                 heappush(
                     event_queue,
