@@ -48,6 +48,23 @@ class RiskLevels:
             cost = order.price * order.size
             return replace(self, lockedCapital=self.lockedCapital - cost)
 
+    def update_risk_levels_for_fill(self, order: Order, direction: MessageDirection):
+        cost = order.price * order.size
+        if direction == MessageDirection.SELL:
+            return replace(
+                self,
+                position=self.position - order.size,
+                lockedPosition=self.lockedPosition - order.size,
+                capital=self.capital + cost,
+            )
+        else:
+            return replace(
+                self,
+                position=self.position + order.size,
+                lockedCapital=self.lockedCapital - cost,
+                capital=self.capital - cost,
+            )
+
 
 @dataclass(slots=True, frozen=True)
 class AlgorithmState(OrderBook[RiskLevels]):
@@ -67,7 +84,16 @@ class AlgorithmState(OrderBook[RiskLevels]):
         # cancel might fail
 
     def on_filled_order(self, filledOrderId: int) -> OrderBook:
-        pass
+        maybeOrder = self.get_order_with_id(filledOrderId)
+        if maybeOrder is None:
+            raise ValueError(
+                "Something is quite bad cause order that is not in the algo state was filled"
+            )
+        order, direction = maybeOrder
+        updatedStats = self.stats.update_risk_levels_for_fill(order, direction)
+        updatedState = super().cancel_type(order.order_id, direction)
+        # cancel, because technically filling smth is also just getting rid of it from our book
+        return replace(updatedState, stats=updatedStats)
 
     def on_cancelled_order(self, cancelledOrderId: int) -> OrderBook:
         maybeOrder = self.get_order_with_id(cancelledOrderId)
