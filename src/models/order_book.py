@@ -4,7 +4,13 @@ from dataclasses import dataclass, replace
 from typing import Generic, TypeVar
 
 from src.decorators import invariant
-from src.models.models import Message, MessageDirection, OrderWithId, Snapshot
+from src.models.models import (
+    EventType,
+    MessageDirection,
+    OrderWithId,
+    PartialMessage,
+    Snapshot,
+)
 
 Stats = TypeVar("Stats")
 
@@ -17,9 +23,14 @@ class OrderBook(ABC, Generic[Stats]):
     asks: tuple[OrderWithId, ...] = ()
 
     @invariant("Maintains a sorted list of bids and asks")
-    def add_new_message(self, message: Message) -> "OrderBook":
-        # for now lets assume you can only have type of event that is put order
-        # impleent other types of messages
+    def add_new_message(self, message: PartialMessage) -> "OrderBook":
+        if message.event_type == EventType.SUBMIT_ORDER:
+            return self.submit_order_type(message)
+        if message.event_type == EventType.CANCEL:
+            return self.cancel_type(message)
+        raise ValueError("Unknown event_type for a message")
+
+    def submit_order_type(self, message: PartialMessage) -> "OrderBook":
         order_with_id = OrderWithId(
             size=message.order.size,
             price=message.order.price,
@@ -33,6 +44,24 @@ class OrderBook(ABC, Generic[Stats]):
             new_list = list(self.bids)
             bisect.insort(new_list, order_with_id, key=lambda x: (-x.price, x.size))
             return replace(self, bids=tuple(new_list))
+
+    def cancel_type(self, message: PartialMessage) -> "OrderBook":
+        if message.direction == MessageDirection.SELL:
+            new_list = [
+                order for order in self.asks if order.order_id != message.order_id
+            ]
+            return replace(
+                self,
+                asks=tuple(new_list),
+            )
+        else:
+            new_list = [
+                order for order in self.bids if order.order_id != message.order_id
+            ]
+            return replace(
+                self,
+                bids=tuple(new_list),
+            )
 
     def get_immutable_snapshot(self) -> Snapshot:
         # this includes OrderWithId
