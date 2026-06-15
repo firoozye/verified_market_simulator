@@ -29,7 +29,8 @@ class Simulator:
         return Market(
             market_state=MarketState(
                 algo_order_book=market.market_state.algo_order_book,
-                algo_waiting_messages=tuple(
+                algo_waiting_messages=market.market_state.algo_waiting_messages
+                + tuple(
                     partial_message.to_message(now + market.algo_latency)
                     for partial_message in events
                 ),

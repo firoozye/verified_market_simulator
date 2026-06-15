@@ -14,14 +14,14 @@ from src.streamer import Streamer
 
 # try:
 with Streamer(
-    Path("data/AAPL_2026-01-02_34140000_57660000_message_10.csv"),
     Path("data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv"),
+    Path("data/AAPL_2026-01-02_34140000_57660000_message_10.csv"),
 ) as streamer:
     clock = Clock(time=datetime.fromtimestamp(34140))
     market = Market()
     algo = MeanReversionStrategy()
     userState = MeanReversionState()
-    inital_bugdet: int = 10000
+    inital_bugdet: int = 100000 * 10000
     algoRiskState = AlgorithmRiskState(RiskStats(inital_bugdet))
 
     while market.is_running():
@@ -40,9 +40,16 @@ with Streamer(
         algo_orders, userState, algoRiskState = algo.internal_process(
             userState, visible_market_state, algoRiskState
         )
+        # print(len(algo_orders))
         market = Simulator.schedule_algorithm_event(market, algo_orders, clock.now())
         clock = Simulator.advance_clock(clock, market.tick_size())
-        print(visible_market_state.pnl)
+
+        print(
+            algoRiskState.stats.capital
+            + algoRiskState.stats.position
+            * visible_market_state.combined_snapshot.bids[0].price
+            - inital_bugdet
+        )
 
 # except Exception as e:
 #     print(e)

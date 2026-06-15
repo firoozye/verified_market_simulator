@@ -15,8 +15,8 @@ from src.models.models import (
 @dataclass(slots=True, frozen=True)
 class MeanReversionState:
     window_size: int = 20
-    deviation_threshold: int = 5
-    order_size: int = 1
+    deviation_threshold: int = int(0.3 * 10000)
+    order_size: int = 20
     price_history: tuple[int, ...] = ()
     next_order_id: int = 1
 
@@ -52,7 +52,7 @@ class MeanReversionStrategy(Algorithm[MeanReversionState]):
         if len(new_history) < state.window_size:
             return [], updated_state
 
-        sma = sum(new_history) // state.window_size
+        sma = sum(new_history) / state.window_size
         messages = []
         current_order_id = updated_state.next_order_id
 
