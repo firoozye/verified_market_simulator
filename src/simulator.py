@@ -58,7 +58,7 @@ class Simulator:
             else:
                 remaining_messages.append(message)
 
-        current_algo_order_book, filled_orders, pnl = (
+        current_algo_order_book, filled_orders, _pnl_delta = (
             MatchingEngine.cross_with_market_snapshot(
                 current_algo_order_book, market.market_state.latest_market_snapshot
             )

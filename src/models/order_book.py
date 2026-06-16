@@ -15,7 +15,7 @@ from src.models.models import (
 Stats = TypeVar("Stats")
 
 
-# A data structure representing the order book formed by the alorithm's orders, and the PnL from those orders.
+# A data structure representing the order book formed by the algorithm's orders, and the PnL from those orders.
 @dataclass(slots=True, frozen=True)
 class OrderBook(ABC, Generic[Stats]):
     stats: Stats

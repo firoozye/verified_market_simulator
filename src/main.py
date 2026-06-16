@@ -21,8 +21,8 @@ with Streamer(
     market = Market()
     algo = MeanReversionStrategy()
     userState = MeanReversionState()
-    inital_bugdet: int = 100000 * 10000
-    algoRiskState = AlgorithmRiskState(RiskStats(inital_bugdet))
+    initial_budget: int = 100000 * 10000
+    algoRiskState = AlgorithmRiskState(RiskStats(initial_budget))
 
     while market.is_running():
         snapshot = streamer.next_available_snapshot(clock.now())
@@ -51,7 +51,7 @@ with Streamer(
             algoRiskState.stats.capital
             + algoRiskState.stats.position
             * visible_market_state.combined_snapshot.bids[0].price
-            - inital_bugdet
+            - initial_budget
         )
 
 # except Exception as e:

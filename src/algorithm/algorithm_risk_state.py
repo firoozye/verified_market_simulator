@@ -15,9 +15,7 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
     @override
     def submit_order_type(self, message: PartialMessage) -> Self:
         if not self.check_risk(message):
-            raise InvalidAlgoDecision(
-                "Users order exceeded the availabel budget or risk levels"
-            )
+            raise InvalidAlgoDecision("Order exceeds available budget or risk limits")
         updatedStats = self.stats.update_risk_levels_for_submit_order(message)
         updatedState = super().submit_order_type(message)
         return replace(updatedState, stats=updatedStats)
@@ -32,7 +30,7 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
         maybeOrder = self.get_order_with_id(filledOrderId)
         if maybeOrder is None:
             raise ValueError(
-                "Something is quite bad cause order that is not in the algo state was filled"
+                f"Filled order_id={filledOrderId} was not found in AlgorithmRiskState"
             )
         order, direction = maybeOrder
         updatedStats = self.stats.update_risk_levels_for_fill(order, direction)
