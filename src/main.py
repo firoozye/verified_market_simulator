@@ -112,7 +112,6 @@ with Streamer(
                             time=time + ALGORITHM_LATENCY, messages=messages
                         ),
                     )
-                    filled_orders = []
 
                 heappush(
                     event_queue,
@@ -135,7 +134,7 @@ with Streamer(
 
                 print(
                     algorithm_risk_state.stats.capital
-                    - algorithm_risk_state.stats.position
+                    + algorithm_risk_state.stats.position
                     * market.get_market_state(1).combined_snapshot.bids[0].price
                     - initial_budget
                 )
