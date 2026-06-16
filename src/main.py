@@ -10,6 +10,11 @@ from src.algorithm import (
     MeanReversionStrategy,
     RiskStats,
 )
+from src.helper import (
+    format_usd,
+    market_representation_to_usd,
+    usd_to_market_representation,
+)
 from src.market import Market
 from src.market_bar import MarketBar
 from src.models import Message, PartialMessage, Snapshot
@@ -63,7 +68,7 @@ event_queue: list[Event] = []
 market = Market()
 algorithm = MeanReversionStrategy()
 user_state = MeanReversionState()
-initial_budget: int = 100000 * 10000
+initial_budget: int = usd_to_market_representation(100_000)
 algorithm_risk_state = AlgorithmRiskState(RiskStats(initial_budget))
 market_bar: MarketBar | None = None
 
@@ -151,10 +156,14 @@ with Streamer(
                 )
 
                 print(
-                    algorithm_risk_state.stats.capital
-                    + algorithm_risk_state.stats.position
-                    * market.get_market_state(1).combined_snapshot.bids[0].price
-                    - initial_budget
+                    format_usd(
+                        market_representation_to_usd(
+                            algorithm_risk_state.stats.capital
+                            + algorithm_risk_state.stats.position
+                            * market.get_market_state(1).combined_snapshot.bids[0].price
+                            - initial_budget
+                        )
+                    )
                 )
             case _:
                 raise Exception("Event not subclassed???")
