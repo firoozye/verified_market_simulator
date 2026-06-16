@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import override
 
+from src.market_bar import MarketBar
 from src.models import (
     AlgoOrder,
     EventType,
@@ -29,6 +30,7 @@ class Algorithm(ABC):
         now: datetime,
         visible_market_state: VisibleMarketState,
         filled_orders: list[int],
+        market_bar: MarketBar | None,
     ) -> list[PartialMessage]:
         pass
 
@@ -77,6 +79,7 @@ class MeanReversionAlgorithm(Algorithm):
         now: datetime,
         visible_market_state: VisibleMarketState,
         filled_orders: list[int],
+        market_bar: MarketBar | None,
     ) -> list[PartialMessage]:
         self.on_orders_filled(now, filled_orders)
         snapshot = visible_market_state.combined_snapshot
@@ -98,8 +101,11 @@ class MeanReversionAlgorithm(Algorithm):
             moving_average = sum(self.prices) / self.window_size
 
             # Basic mean reversion logic:
-            # If current price is below the moving average, we expect it to go up (buy signal)
-            # If current price is above the moving average, we expect it to go down (sell signal)
+            # ============================
+            # If current price is below the moving average, we expect it to go
+            # up (buy signal)
+            # If current price is above the moving average, we expect it to go
+            # down (sell signal)
             if mid_price < moving_average:
                 # Signal to buy
                 # Placeholder for generating a buy order AlgorithmEvent
@@ -152,5 +158,6 @@ class MeanReversionAlgorithm(Algorithm):
                 self.risk_position_cnt += order.size
 
     def on_orders_canceled(self, now: datetime, order: tuple[AlgoOrder, ...]) -> None:
-        # Handle order cancellations (e.g., update internal state, log cancellations, etc.)
+        # Handle order cancellations (e.g., update internal state, log cancellations,
+        # etc.)
         pass
