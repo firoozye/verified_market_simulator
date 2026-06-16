@@ -33,12 +33,12 @@ class Streamer:
         self.f_orderbooks: TextIO = open(orderbook_path, "rt")
         self.f_messages: TextIO = open(messages_path, "rt")
 
-    def get_next(self) -> tuple[Snapshot, datetime] | None:
+    def get_next(self) -> tuple[Snapshot, Message] | None:
         msg_line = self.f_messages.readline()
         o_line = self.f_orderbooks.readline()
 
         if msg_line and o_line:
-            return (parse_snapshot(o_line), parse_message(msg_line).time)
+            return (parse_snapshot(o_line), parse_message(msg_line))
         return None
 
     def __enter__(self):

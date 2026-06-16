@@ -11,7 +11,8 @@ from src.algorithm.mean_reversion_strategy import (
 )
 from src.algorithm.risk_stats import RiskStats
 from src.market.market import Market
-from src.models.models import PartialMessage, Snapshot
+from src.market_bar import MarketBar
+from src.models.models import Message, PartialMessage, Snapshot
 from src.simulator import Simulator
 from src.streamer import Streamer
 
@@ -39,19 +40,21 @@ class Event:
 @dataclass(slots=True, frozen=True, kw_only=True)
 class SnapshotEvent(Event):
     snapshot: Snapshot
+    message: Message
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
-class AlgorithmWakeUp(Event):
-    priority: int = 2
+class AlgorithmWakeUpEvent(Event):
+    priority: int = 5
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
-class AlgorithmActions(Event):
+class AlgorithmActionsEvent(Event):
     messages: list[PartialMessage]
-    priority: int = 2
+    priority: int = 4
 
 
+# If set to 0 then algorithm will run on every tick
 ALGORITHM_WAKEUP_PERIOD = timedelta(seconds=1)
 ALGORITHM_LATENCY = timedelta(microseconds=5)
 has_market_updated_since_algo = False
@@ -62,7 +65,7 @@ algorithm = MeanReversionStrategy()
 user_state = MeanReversionState()
 initial_budget: int = 100000 * 10000
 algorithm_risk_state = AlgorithmRiskState(RiskStats(initial_budget))
-
+market_bar: MarketBar | None = None
 
 with Streamer(
     Path("data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv"),
@@ -73,31 +76,43 @@ with Streamer(
         raise Exception("No initial data???")
     heappush(
         event_queue,
-        SnapshotEvent(snapshot=snapshot[0], time=snapshot[1]),
+        SnapshotEvent(snapshot=snapshot[0], message=snapshot[1], time=snapshot[1].time),
     )
-    heappush(event_queue, AlgorithmWakeUp(time=snapshot[1]))
+    heappush(event_queue, AlgorithmWakeUpEvent(time=snapshot[1].time))
 
     while len(event_queue) > 0:
         event = heappop(event_queue)
 
         match event:
-            case SnapshotEvent(snapshot=snapshot, time=time):
+            case SnapshotEvent(snapshot=snapshot, message=message, time=time):
                 market = Simulator.process_snapshot(market, time, snapshot)
 
-                snapshot = s.get_next()
-                if snapshot is not None:
+                if market_bar is not None:
+                    market_bar = market_bar.add_new_message(message)
+                else:
+                    market_bar = MarketBar.create_from_message(message)
+
+                next_snapshot = s.get_next()
+                if next_snapshot is not None:
                     has_market_updated_since_algo = True
                     heappush(
                         event_queue,
                         SnapshotEvent(
-                            snapshot=snapshot[0],
-                            time=snapshot[1],
+                            snapshot=next_snapshot[0],
+                            message=next_snapshot[1],
+                            time=next_snapshot[1].time,
                         ),
                     )
+                    if ALGORITHM_WAKEUP_PERIOD == timedelta(0):
+                        if next_snapshot[1].time != time:
+                            heappush(
+                                event_queue,
+                                AlgorithmWakeUpEvent(time=time),
+                            )
                 else:
                     print("Out of data")
                     event_queue = []
-            case AlgorithmWakeUp(time=time):
+            case AlgorithmWakeUpEvent(time=time):
                 if has_market_updated_since_algo:
                     has_market_updated_since_algo = False
 
@@ -108,18 +123,18 @@ with Streamer(
                     )
                     heappush(
                         event_queue,
-                        AlgorithmActions(
+                        AlgorithmActionsEvent(
                             time=time + ALGORITHM_LATENCY, messages=messages
                         ),
                     )
+                    market_bar = None
 
-                heappush(
-                    event_queue,
-                    AlgorithmWakeUp(
-                        time=time + ALGORITHM_WAKEUP_PERIOD - ALGORITHM_LATENCY
-                    ),
-                )
-            case AlgorithmActions(time=time, messages=messages):
+                if ALGORITHM_WAKEUP_PERIOD != timedelta(0):
+                    heappush(
+                        event_queue,
+                        AlgorithmWakeUpEvent(time=time + ALGORITHM_WAKEUP_PERIOD),
+                    )
+            case AlgorithmActionsEvent(time=time, messages=messages):
                 market, filled_orders, cancelled_orders = (
                     Simulator.process_algorithm_events(market, messages, time)
                 )
