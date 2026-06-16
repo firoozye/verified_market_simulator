@@ -1,9 +1,10 @@
 import heapq
 
 from src.decorators import pure
-from src.market.algo_order_book import AlgoOrderBook
-from src.market.algo_stats import Pnl
-from src.models.models import Snapshot
+from src.models import Snapshot
+
+from .algo_order_book import AlgoOrderBook
+from .algo_stats import Pnl
 
 
 class MatchingEngine:
@@ -48,6 +49,6 @@ class MatchingEngine:
         new_bids = heapq.merge(
             algo_order_book.bids, snapshot.bids, key=lambda order: -order.price
         )
-        # this snapshot includes both Order and OrderWithId, technically it makes no difference,
-        # but I can map it later to be only Order if it does.
+        # this snapshot includes both Order and OrderWithId, technically it makes no
+        # difference, but I can map it later to be only Order if it does.
         return Snapshot(asks=tuple(new_asks), bids=tuple(new_bids))

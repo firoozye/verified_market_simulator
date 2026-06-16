@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
-from src.market.algo_stats import Pnl
-from src.models.order_book import OrderBook
+from src.models import OrderBook
+
+from .algo_stats import Pnl
 
 
 @dataclass(slots=True, frozen=True)

@@ -1,10 +1,10 @@
 from dataclasses import dataclass, replace
 from typing import Self, override
 
-from src.algorithm.risk_stats import RiskStats
 from src.exceptions.invalidAlgoDecision import InvalidAlgoDecision
-from src.models.models import MessageDirection, PartialMessage
-from src.models.order_book import OrderBook
+from src.models import MessageDirection, OrderBook, PartialMessage
+
+from .risk_stats import RiskStats
 
 
 @dataclass(slots=True, frozen=True)
@@ -22,7 +22,8 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
 
     @override
     def cancel_type(self, order_id: int, direction: MessageDirection) -> Self:
-        # Intentionally a no-op: risk/order-book is updated only after the exchange confirms
+        # Intentionally a no-op: risk/order-book is updated only after the exchange
+        # confirms
         # cancellation via `on_cancelled_order`.
         return self
 
@@ -35,7 +36,8 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
         order, direction = maybeOrder
         updatedStats = self.stats.update_risk_levels_for_fill(order, direction)
         updatedState = super().cancel_type(order.order_id, direction)
-        # cancel, because technically filling smth is also just getting rid of it from our book
+        # cancel, because technically filling smth is also just getting rid of it from
+        # our book
         return replace(updatedState, stats=updatedStats)
 
     def on_cancelled_order(self, cancelledOrderId: int) -> Self:

@@ -1,9 +1,10 @@
 from abc import ABC, abstractmethod
 from typing import Generic, TypeVar
 
-from src.algorithm.algorithm_risk_state import AlgorithmRiskState
 from src.market_bar import MarketBar
-from src.models.models import PartialMessage, VisibleMarketState
+from src.models import PartialMessage, VisibleMarketState
+
+from .algorithm_risk_state import AlgorithmRiskState
 
 UserState = TypeVar("UserState")
 

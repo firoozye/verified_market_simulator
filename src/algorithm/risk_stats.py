@@ -1,6 +1,6 @@
 from dataclasses import dataclass, replace
 
-from src.models.models import EventType, MessageDirection, Order, PartialMessage
+from src.models import EventType, MessageDirection, Order, PartialMessage
 
 
 @dataclass(slots=True, frozen=True)

@@ -1,9 +1,10 @@
 from dataclasses import dataclass
 
-from src.market.algo_order_book import AlgoOrderBook
-from src.market.algo_stats import Pnl
-from src.market.matching import MatchingEngine
-from src.models.models import Snapshot, VisibleMarketState
+from src.models import Snapshot, VisibleMarketState
+
+from .algo_order_book import AlgoOrderBook
+from .algo_stats import Pnl
+from .matching import MatchingEngine
 
 
 @dataclass(slots=True, frozen=True)

@@ -1,16 +1,17 @@
 from dataclasses import dataclass, replace
 from typing import override
 
-from src.algorithm.algorithm import Algorithm
-from src.algorithm.algorithm_risk_state import AlgorithmRiskState
 from src.market_bar import MarketBar
-from src.models.models import (
+from src.models import (
     EventType,
     MessageDirection,
     Order,
     PartialMessage,
     VisibleMarketState,
 )
+
+from .algorithm import Algorithm
+from .algorithm_risk_state import AlgorithmRiskState
 
 """DONE BY AI - WILL REWRITE SOMETIME"""
 

@@ -1,9 +1,8 @@
 from datetime import datetime
 
 from src.decorators import pure
-from src.market.market import Market
-from src.market.matching import MatchingEngine
-from src.models.models import EventType, PartialMessage, Snapshot
+from src.market import Market, MatchingEngine
+from src.models import EventType, PartialMessage, Snapshot
 
 
 class Simulator:
