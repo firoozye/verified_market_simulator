@@ -20,7 +20,7 @@
       {
         devShells.default = pkgs.mkShell {
           buildInputs = with pkgs; [
-            python313
+            python314
             ruff
             basedpyright
             pre-commit

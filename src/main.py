@@ -4,7 +4,17 @@ from heapq import heappop, heappush
 from itertools import count
 from pathlib import Path
 
-from src.algorithm import STARTING_BUDGET, MeanReversionAlgorithm
+from src.algorithm import (
+    AlgorithmRiskState,
+    MeanReversionState,
+    MeanReversionStrategy,
+    RiskStats,
+)
+from src.helper import (
+    format_usd,
+    market_representation_to_usd,
+    usd_to_market_representation,
+)
 from src.market import Market
 from src.market_bar import MarketBar
 from src.models import Message, PartialMessage, Snapshot
@@ -50,16 +60,17 @@ class AlgorithmActionsEvent(Event):
 
 
 # If set to 0 then algorithm will run on every tick
-ALGORITHM_WAKEUP_PERIOD = timedelta(seconds=0)
+ALGORITHM_WAKEUP_PERIOD = timedelta(seconds=1)
 ALGORITHM_LATENCY = timedelta(microseconds=5)
 has_market_updated_since_algo = False
 event_queue: list[Event] = []
 
 market = Market()
-algorithm = MeanReversionAlgorithm(20)
-filled_orders: list[int] = []
+algorithm = MeanReversionStrategy()
+user_state = MeanReversionState()
+initial_budget: int = usd_to_market_representation(100_000)
+algorithm_risk_state = AlgorithmRiskState(RiskStats(initial_budget))
 market_bar: MarketBar | None = None
-
 
 with Streamer(
     Path("data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv"),
@@ -110,8 +121,13 @@ with Streamer(
                 if has_market_updated_since_algo:
                     has_market_updated_since_algo = False
 
-                    messages = algorithm.process(
-                        time, market.get_market_state(1), filled_orders, market_bar
+                    messages, user_state, algorithm_risk_state = (
+                        algorithm.internal_process(
+                            user_state,
+                            market.get_market_state(1),
+                            algorithm_risk_state,
+                            market_bar,
+                        )
                     )
                     heappush(
                         event_queue,
@@ -119,7 +135,6 @@ with Streamer(
                             time=time + ALGORITHM_LATENCY, messages=messages
                         ),
                     )
-                    filled_orders = []
                     market_bar = None
 
                 if ALGORITHM_WAKEUP_PERIOD != timedelta(0):
@@ -128,15 +143,27 @@ with Streamer(
                         AlgorithmWakeUpEvent(time=time + ALGORITHM_WAKEUP_PERIOD),
                     )
             case AlgorithmActionsEvent(time=time, messages=messages):
-                market, f = Simulator.process_algorithm_events(market, messages, time)
-                filled_orders += f
+                market, filled_orders, cancelled_orders = (
+                    Simulator.process_algorithm_events(market, messages, time)
+                )
+                user_state, algorithm_risk_state = algorithm.internal_on_filled_orders(
+                    user_state, filled_orders, algorithm_risk_state
+                )
+                user_state, algorithm_risk_state = (
+                    algorithm.internal_on_cancelled_order(
+                        user_state, cancelled_orders, algorithm_risk_state
+                    )
+                )
 
                 print(
-                    market.get_market_state(1).pnl
-                    + algorithm.position_cnt
-                    * market.get_market_state(1).combined_snapshot.bids[0].price
-                    + algorithm.budget
-                    - STARTING_BUDGET * 10000
+                    format_usd(
+                        market_representation_to_usd(
+                            algorithm_risk_state.stats.capital
+                            + algorithm_risk_state.stats.position
+                            * market.get_market_state(1).combined_snapshot.bids[0].price
+                            - initial_budget
+                        )
+                    )
                 )
             case _:
                 raise Exception("Event not subclassed???")
