@@ -3,6 +3,7 @@ from typing import override
 
 from src.algorithm.algorithm import Algorithm
 from src.algorithm.algorithm_risk_state import AlgorithmRiskState
+from src.market_bar import MarketBar
 from src.models.models import (
     EventType,
     MessageDirection,
@@ -38,6 +39,7 @@ class MeanReversionStrategy(Algorithm[MeanReversionState]):
         state: MeanReversionState,
         visibleMarketState: VisibleMarketState,
         algorithmRiskState: AlgorithmRiskState,
+        market_bar: MarketBar | None,
     ) -> tuple[list[PartialMessage], MeanReversionState]:
         snapshot = visibleMarketState.combined_snapshot
 

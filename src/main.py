@@ -118,7 +118,10 @@ with Streamer(
 
                     messages, user_state, algorithm_risk_state = (
                         algorithm.internal_process(
-                            user_state, market.get_market_state(1), algorithm_risk_state
+                            user_state,
+                            market.get_market_state(1),
+                            algorithm_risk_state,
+                            market_bar,
                         )
                     )
                     heappush(

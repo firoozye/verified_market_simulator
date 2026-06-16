@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from typing import Generic, TypeVar
 
 from src.algorithm.algorithm_risk_state import AlgorithmRiskState
+from src.market_bar import MarketBar
 from src.models.models import PartialMessage, VisibleMarketState
 
 UserState = TypeVar("UserState")
@@ -13,8 +14,11 @@ class Algorithm(ABC, Generic[UserState]):
         state: UserState,
         visibleMarketState: VisibleMarketState,
         algorithmRiskState: AlgorithmRiskState,
+        market_bar: MarketBar | None,
     ) -> tuple[list[PartialMessage], UserState, AlgorithmRiskState]:
-        messages, newState = self.process(state, visibleMarketState, algorithmRiskState)
+        messages, newState = self.process(
+            state, visibleMarketState, algorithmRiskState, market_bar
+        )
         for message in messages:
             algorithmRiskState = algorithmRiskState.add_new_message(message)
         return messages, newState, algorithmRiskState
@@ -49,6 +53,7 @@ class Algorithm(ABC, Generic[UserState]):
         state: UserState,
         visibleMarketState: VisibleMarketState,
         algorithmRiskState: AlgorithmRiskState,
+        market_bar: MarketBar | None,
     ) -> tuple[list[PartialMessage], UserState]:
         pass
 
