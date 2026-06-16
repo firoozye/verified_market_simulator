@@ -22,26 +22,26 @@ class Algorithm(ABC, Generic[UserState]):
     def internal_on_filled_orders(
         self,
         state: UserState,
-        filledOrders: list[int],
-        algorithmRiskState: AlgorithmRiskState,
+        filled_orders: list[int],
+        algorithm_risk_state: AlgorithmRiskState,
     ) -> tuple[UserState, AlgorithmRiskState]:
-        newState = state
-        for orderId in filledOrders:
-            newState = self.on_filled_order(newState, orderId)
-            algorithmRiskState = algorithmRiskState.on_filled_order(orderId)
-        return newState, algorithmRiskState
+        new_state = state
+        for orderId in filled_orders:
+            new_state = self.on_filled_order(new_state, orderId)
+            algorithm_risk_state = algorithm_risk_state.on_filled_order(orderId)
+        return new_state, algorithm_risk_state
 
     def internal_on_cancelled_order(
         self,
         state: UserState,
-        cancelledOrders: list[int],
-        algorithmRiskState: AlgorithmRiskState,
+        cancelled_orders: list[int],
+        algorithm_risk_state: AlgorithmRiskState,
     ) -> tuple[UserState, AlgorithmRiskState]:
-        newState = state
-        for orderId in cancelledOrders:
-            newState = self.on_cancelled_order(newState, orderId)
-            algorithmRiskState = algorithmRiskState.on_cancelled_order(orderId)
-        return newState, algorithmRiskState
+        new_state = state
+        for orderId in cancelled_orders:
+            new_state = self.on_cancelled_order(new_state, orderId)
+            algorithm_risk_state = algorithm_risk_state.on_cancelled_order(orderId)
+        return new_state, algorithm_risk_state
 
     @abstractmethod
     def process(

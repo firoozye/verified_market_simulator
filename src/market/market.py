@@ -1,35 +1,19 @@
-from dataclasses import dataclass, field
-from datetime import timedelta
+from dataclasses import dataclass
 
 from src.market.algo_order_book import AlgoOrderBook
 from src.market.algo_stats import Pnl
 from src.market.matching import MatchingEngine
-from src.models.models import Message, Snapshot, VisibleMarketState
+from src.models.models import Snapshot, VisibleMarketState
 
 
-@dataclass(slots=True, frozen=False)
-class MarketState:
-    algo_order_book: AlgoOrderBook
-    algo_waiting_messages: tuple[Message, ...]
-    latest_market_snapshot: Snapshot
-
-
-@dataclass(slots=True, frozen=False)
+@dataclass(slots=True, frozen=True)
 class Market:
-    market_state: MarketState = field(
-        default_factory=lambda: MarketState(
-            AlgoOrderBook(stats=Pnl()), tuple(), Snapshot(tuple(), tuple())
-        )
-    )
-    algo_latency: timedelta = timedelta(seconds=2)
-    running: bool = True
-
-    def is_running(self) -> bool:
-        return self.running
+    algo_order_book: AlgoOrderBook = AlgoOrderBook(Pnl())
+    latest_market_snapshot: Snapshot = Snapshot(tuple(), tuple())
 
     def get_market_state(self, depth: int) -> VisibleMarketState:
-        algo_order_book = self.market_state.algo_order_book
-        snapshot = self.market_state.latest_market_snapshot
+        algo_order_book = self.algo_order_book
+        snapshot = self.latest_market_snapshot
         combined_snapshot = MatchingEngine.combine_with_snapshot(
             algo_order_book, snapshot
         )
@@ -38,6 +22,3 @@ class Market:
             algo_order_snapshot=algo_order_book.get_immutable_snapshot(),
             pnl=algo_order_book.stats.pnl,
         )
-
-    def tick_size(self) -> timedelta:
-        return timedelta(seconds=1)

@@ -1,0 +1,12 @@
+{
+  "basedpyright.disableOrganizeImports": true,
+  "[python]": {
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      // This tells Ruff to sort imports on save
+      "source.organizeImports.ruff": "explicit",
+      // This tells Ruff to apply other safe linting fixes (like removing unused imports)
+      "source.fixAll.ruff": "explicit"
+    }
+  }
+}

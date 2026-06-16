@@ -18,13 +18,20 @@
         pkgs = import nixpkgs { inherit system; };
       in
       {
-        devShells = {
-          default = pkgs.mkShell {
-            buildInputs = with pkgs; [
-              python314
-            ];
-          };
+        devShells.default = pkgs.mkShell {
+          buildInputs = with pkgs; [
+            python314
+            ruff
+            basedpyright
+            pre-commit
+          ];
         };
+
+        shellHook = ''
+          # When direnv triggers, quietly ensure the hooks are installed
+          # using the .pre-commit-config.yaml file
+          pre-commit install > /dev/null 2>&1
+        '';
       }
     );
 }
