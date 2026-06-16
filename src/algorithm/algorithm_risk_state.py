@@ -24,9 +24,9 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
 
     @override
     def cancel_type(self, order_id: int, direction: MessageDirection) -> Self:
+        # Intentionally a no-op: risk/order-book is updated only after the exchange confirms
+        # cancellation via `on_cancelled_order`.
         return self
-        # because this is what we want to do, but there is delay so the
-        # cancel might fail
 
     def on_filled_order(self, filledOrderId: int) -> Self:
         maybeOrder = self.get_order_with_id(filledOrderId)
