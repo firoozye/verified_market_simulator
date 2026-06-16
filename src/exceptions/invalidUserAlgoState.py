@@ -1,2 +1,0 @@
-class InvalidUserAlgoState(Exception):
-    pass
