@@ -1,0 +1,35 @@
+enum EventType: int8 {
+    UNKNOWN = 0,
+    SUBMIT_ORDER = 1,
+    CANCEL = 2,
+    DELETE = 3,
+    EXECUTE_VISIBLE = 4,
+    EXECUTE_HIDDEN = 5,
+    CROSS_TRADE = 6,
+    TRADING_HALT = 7
+}
+
+enum MessageDirection: short {
+    UNKNOWN = 0,
+    SELL = -1,
+    BUY = 1
+}
+
+struct Order {
+    size: int64;
+    price: int64;
+    id: int64;
+}
+
+struct Message {
+    event_type: EventType;
+    order: Order;
+    direction: MessageDirection;
+    order_id: int64;
+    time: int64; // Total nanoseconds since midnight
+}
+
+table Snapshot {
+    asks: [Order];
+    bids: [Order];
+}
