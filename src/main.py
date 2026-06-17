@@ -17,7 +17,7 @@ from src.helper import (
 )
 from src.market.execution_book import ExecutionBook
 from src.market_bar import MarketBar
-from src.models.models import Message, OrderState, PartialMessage, Snapshot
+from src.models.models import EventType, Message, OrderState, PartialMessage, Snapshot
 from src.streamer import Streamer
 
 event_counter = count()
@@ -158,7 +158,6 @@ with Streamer(
                         partial_msg.to_message(time)
                     )
                     all_fills.extend(new_fills)
-                    from src.models.models import EventType
 
                     if (
                         partial_msg.event_type == EventType.CANCEL
