@@ -2,6 +2,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 
+type Price = int
+type OrderId = int
+type OrderQueueIt = tuple[OrderId, int]  # (order_id, queue_position)
+type OrderQueue = tuple[OrderQueueIt, ...]  # A queue of orders at a given price level
+type Level = tuple[int, OrderQueue]  # (total_quantity, order_id_queue)
+
 
 class EventType(Enum):
     SUBMIT_ORDER = 1
@@ -37,10 +43,11 @@ class OrderState(Enum):
 
 
 @dataclass(slots=True, frozen=True)
-class AlgoOrder(Order):
+class AlgoOrder(OrderWithId):
     filled_size: int
     direction: MessageDirection
     state: OrderState
+    queue_position: int
 
 
 @dataclass(slots=True, frozen=True)
@@ -79,3 +86,27 @@ class VisibleMarketState:
     algo_order_snapshot: Snapshot
     combined_snapshot: Snapshot
     pnl: int
+
+
+@dataclass(slots=True, frozen=True)
+class QueuePositionDelta:
+    side: MessageDirection
+    price: Price
+    delta: int
+    start_queue_position: int
+
+
+@dataclass(slots=True, frozen=True)
+class HistoricalOrderExecution:
+    direction: MessageDirection
+    price: Price
+    executed_size: int
+    queue_position: int
+
+
+@dataclass(slots=True, frozen=True)
+class ExecutedOrderReport:
+    order_id: OrderId
+    filled_size: int
+    cummulated_filled_size: int
+    order_state: OrderState

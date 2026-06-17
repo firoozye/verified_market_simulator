@@ -15,10 +15,9 @@ from src.helper import (
     market_representation_to_usd,
     usd_to_market_representation,
 )
-from src.market import Market
+from src.market.execution_book import ExecutionBook
 from src.market_bar import MarketBar
-from src.models import Message, PartialMessage, Snapshot
-from src.simulator import Simulator
+from src.models.models import Message, OrderState, PartialMessage, Snapshot
 from src.streamer import Streamer
 
 event_counter = count()
@@ -34,7 +33,6 @@ class Event:
     )
 
     def __lt__(self, other: "Event"):
-        # time -> priority -> age
         if self.time != other.time:
             return self.time < other.time
         if self.priority != other.priority:
@@ -59,13 +57,12 @@ class AlgorithmActionsEvent(Event):
     priority: int = 4
 
 
-# If set to 0 then algorithm will run on every tick
 ALGORITHM_WAKEUP_PERIOD = timedelta(seconds=1)
 ALGORITHM_LATENCY = timedelta(microseconds=5)
 has_market_updated_since_algo = False
 event_queue: list[Event] = []
 
-market = Market()
+execution_book = ExecutionBook()
 algorithm = MeanReversionStrategy()
 user_state = MeanReversionState()
 initial_budget: int = usd_to_market_representation(100_000)
@@ -73,24 +70,33 @@ algorithm_risk_state = AlgorithmRiskState(RiskStats(initial_budget))
 market_bar: MarketBar | None = None
 
 with Streamer(
-    Path("data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv"),
-    Path("data/AAPL_2026-01-02_34140000_57660000_message_10.csv"),
+    Path("data/lobster_data/GM_2026-04-01_34140000_57660000_orderbook_10.csv"),
+    Path("data/lobster_data/GM_2026-04-01_34140000_57660000_message_10.csv"),
 ) as s:
-    snapshot = s.get_next()
-    if snapshot is None:
+    first_data = s.get_next()
+    next_data = s.get_next()
+    if first_data is None or next_data is None:
         raise Exception("No initial data???")
+
+    initial_snapshot, first_message = first_data
+    execution_book = execution_book.initialize_from_snapshot(initial_snapshot)
+
     heappush(
         event_queue,
-        SnapshotEvent(snapshot=snapshot[0], message=snapshot[1], time=snapshot[1].time),
+        SnapshotEvent(
+            snapshot=next_data[0], message=next_data[1], time=next_data[1].time
+        ),
     )
-    heappush(event_queue, AlgorithmWakeUpEvent(time=snapshot[1].time))
+    heappush(event_queue, AlgorithmWakeUpEvent(time=first_message.time))
 
     while len(event_queue) > 0:
         event = heappop(event_queue)
 
         match event:
             case SnapshotEvent(snapshot=snapshot, message=message, time=time):
-                market = Simulator.process_snapshot(market, time, snapshot)
+                execution_book, fills = execution_book.process_new_market_message(
+                    message
+                )
 
                 if market_bar is not None:
                     market_bar = market_bar.add_new_message(message)
@@ -124,7 +130,7 @@ with Streamer(
                     messages, user_state, algorithm_risk_state = (
                         algorithm.internal_process(
                             user_state,
-                            market.get_market_state(1),
+                            execution_book.get_market_state(1),
                             algorithm_risk_state,
                             market_bar,
                         )
@@ -143,11 +149,31 @@ with Streamer(
                         AlgorithmWakeUpEvent(time=time + ALGORITHM_WAKEUP_PERIOD),
                     )
             case AlgorithmActionsEvent(time=time, messages=messages):
-                market, filled_orders, cancelled_orders = (
-                    Simulator.process_algorithm_events(market, messages, time)
-                )
+                all_fills = []
+                cancelled_orders = []
+
+                # We need to process partial messages
+                for partial_msg in messages:
+                    execution_book, new_fills = execution_book.process_new_algo_message(
+                        partial_msg.to_message(time)
+                    )
+                    all_fills.extend(new_fills)
+                    from src.models.models import EventType
+
+                    if (
+                        partial_msg.event_type == EventType.CANCEL
+                        or partial_msg.event_type == EventType.DELETE
+                    ):
+                        cancelled_orders.append(partial_msg.order_id)
+
+                # Extract completely filled orders to appease
+                # the generic algorithm risk limits
+                fully_filled_ids = [
+                    f.order_id for f in all_fills if f.order_state == OrderState.FILLED
+                ]
+
                 user_state, algorithm_risk_state = algorithm.internal_on_filled_orders(
-                    user_state, filled_orders, algorithm_risk_state
+                    user_state, fully_filled_ids, algorithm_risk_state
                 )
                 user_state, algorithm_risk_state = (
                     algorithm.internal_on_cancelled_order(
@@ -155,13 +181,20 @@ with Streamer(
                     )
                 )
 
+                visible_state = execution_book.get_market_state(1)
+                best_bid = (
+                    visible_state.combined_snapshot.bids[0].price
+                    if visible_state.combined_snapshot.bids
+                    else 0
+                )
+
                 print(
                     format_usd(
                         market_representation_to_usd(
                             algorithm_risk_state.stats.capital
-                            + algorithm_risk_state.stats.position
-                            * market.get_market_state(1).combined_snapshot.bids[0].price
+                            + algorithm_risk_state.stats.position * best_bid
                             - initial_budget
+                            + execution_book.algo_order_book.pnl
                         )
                     )
                 )

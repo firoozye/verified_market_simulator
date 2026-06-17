@@ -20,18 +20,20 @@
       {
         devShells.default = pkgs.mkShell {
           buildInputs = with pkgs; [
-            python314
+            (python314.withPackages (ps: with ps; [
+              sortedcontainers
+            ]))
             ruff
             basedpyright
             pre-commit
           ];
-        };
 
-        shellHook = ''
-          # When direnv triggers, quietly ensure the hooks are installed
-          # using the .pre-commit-config.yaml file
-          pre-commit install > /dev/null 2>&1
-        '';
+          shellHook = ''
+            # When direnv triggers, quietly ensure the hooks are installed
+            # using the .pre-commit-config.yaml file
+            pre-commit install > /dev/null 2>&1
+          '';
+        };
       }
     );
 }
