@@ -1,3 +1,5 @@
+namespace src.binary_format.generated;
+
 enum EventType: int8 {
     UNKNOWN = 0,
     SUBMIT_ORDER = 1,

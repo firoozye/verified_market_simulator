@@ -35,7 +35,7 @@
             
             # 2. Run your compiler
             ${pkgs.flatbuffers}/bin/flatc --python \
-              -o "$OUT_DIR" \
+              -o . \
               "$SCHEMA_FILE"
               
 
