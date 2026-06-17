@@ -38,6 +38,7 @@
               -o "$OUT_DIR" \
               "$SCHEMA_FILE"
               
+
             # 3. Drop the stamp file to record the exact time of this successful build
             touch "$STAMP_FILE"
             

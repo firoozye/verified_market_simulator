@@ -18,7 +18,6 @@ enum MessageDirection: short {
 struct Order {
     size: int64;
     price: int64;
-    id: int64;
 }
 
 struct Message {
@@ -33,3 +32,10 @@ table Snapshot {
     asks: [Order];
     bids: [Order];
 }
+
+table Frame {
+    message: Message;
+    snapshot: Snapshot;
+}
+
+root_type Frame;
