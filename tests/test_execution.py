@@ -106,7 +106,11 @@ def test_passive_queue_fill():
         f"Expected 20 passive fill, got {fills_market[0].filled_size}"
     )
     assert fills_market[0].order_state == OrderState.PARTIALLY_FILLED
-    print("test_passive_queue_fill passed!\n")
+
+    # Remaining algo order should now be at the front of the queue (no volume ahead)
+    remaining = eb.algo_order_book.bids[9000][0]
+    assert remaining.queue_position >= 0
+    assert remaining.queue_position == 0
 
 
 if __name__ == "__main__":
