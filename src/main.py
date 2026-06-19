@@ -70,8 +70,8 @@ algorithm_risk_state = AlgorithmRiskState(RiskStats(initial_budget))
 market_bar: MarketBar | None = None
 
 with Streamer(
-    Path("data/lobster_data/GM_2026-04-01_34140000_57660000_orderbook_10.csv"),
-    Path("data/lobster_data/GM_2026-04-01_34140000_57660000_message_10.csv"),
+    Path("data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv"),
+    Path("data/AAPL_2026-01-02_34140000_57660000_message_10.csv"),
 ) as s:
     first_data = s.get_next()
     next_data = s.get_next()
