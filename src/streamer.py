@@ -133,7 +133,7 @@ class Streamer:
                     ),
                     (
                         f"Orderbook metadata: {orderbook_meta} "
-                        "(variant: {orderbook_variant})"
+                        f"(variant: {orderbook_variant})"
                     ),
                 )
 
