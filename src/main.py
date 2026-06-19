@@ -11,7 +11,7 @@ from src.algorithm import (
     MeanReversionStrategy,
     RiskStats,
 )
-from src.helper import (
+from src.helpers import (
     format_usd,
     market_representation_to_usd,
     usd_to_market_representation,
@@ -137,6 +137,7 @@ with Streamer(
                             market.get_market_state(1),
                             algorithm_risk_state,
                             market_bar,
+                            time,
                         )
                     )
                     heappush(

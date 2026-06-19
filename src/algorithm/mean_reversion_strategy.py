@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import override
 
 from src.market_bar import MarketBar
@@ -41,6 +42,7 @@ class MeanReversionStrategy(Algorithm[MeanReversionState]):
         visibleMarketState: VisibleMarketState,
         algorithmRiskState: AlgorithmRiskState,
         market_bar: MarketBar | None,
+        time: datetime,
     ) -> tuple[list[PartialMessage], MeanReversionState]:
         snapshot = visibleMarketState.combined_snapshot
 
@@ -101,7 +103,7 @@ class MeanReversionStrategy(Algorithm[MeanReversionState]):
                     direction=MessageDirection.BUY,
                     order_id=current_order_id,
                 )
-                if algorithmRiskState.check_risk(intent):
+                if algorithmRiskState.check_risk(intent, time):
                     messages.append(intent)
                     new_active_orders.append(
                         (current_order_id, MessageDirection.BUY, order, 0)
@@ -121,7 +123,7 @@ class MeanReversionStrategy(Algorithm[MeanReversionState]):
                     direction=MessageDirection.SELL,
                     order_id=current_order_id,
                 )
-                if algorithmRiskState.check_risk(intent):
+                if algorithmRiskState.check_risk(intent, time):
                     messages.append(intent)
                     new_active_orders.append(
                         (current_order_id, MessageDirection.SELL, order, 0)
