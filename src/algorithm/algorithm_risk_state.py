@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Self, override
 
 from src.exceptions.invalidAlgoDecision import InvalidAlgoDecision
@@ -9,15 +10,15 @@ from .risk_stats import RiskStats
 
 @dataclass(slots=True, frozen=True)
 class AlgorithmRiskState(OrderBook[RiskStats]):
-    def check_risk(self, message: PartialMessage) -> bool:
-        return self.stats.check_risk_levels(message)
+    def check_risk(self, message: PartialMessage, time: datetime) -> bool:
+        return self.stats.check_risk_levels(message, time)
 
     @override
-    def submit_order_type(self, message: PartialMessage) -> Self:
-        if not self.check_risk(message):
+    def submit_order_type(self, message: PartialMessage, time: datetime) -> Self:
+        if not self.check_risk(message, time):
             raise InvalidAlgoDecision("Order exceeds available budget or risk limits")
         updatedStats = self.stats.update_risk_levels_for_submit_order(message)
-        updatedState = super().submit_order_type(message)
+        updatedState = super().submit_order_type(message, time)
         return replace(updatedState, stats=updatedStats)
 
     @override

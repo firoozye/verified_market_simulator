@@ -24,7 +24,7 @@ class Simulator:
 
         for event in events:
             current_algo_order_book = current_algo_order_book.add_new_message(
-                event.to_message(now)
+                event.to_message(now), now
             )
             if event.event_type == EventType.CANCEL:
                 cancelled_orders.append(event.order_id)

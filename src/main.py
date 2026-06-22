@@ -1,3 +1,4 @@
+from argparse import ArgumentParser
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from heapq import heappop, heappush
@@ -10,7 +11,7 @@ from src.algorithm import (
     MeanReversionStrategy,
     RiskStats,
 )
-from src.helper import (
+from src.helpers import (
     format_usd,
     market_representation_to_usd,
     usd_to_market_representation,
@@ -59,6 +60,15 @@ class AlgorithmActionsEvent(Event):
     priority: int = 4
 
 
+parser = ArgumentParser(prog="Market Simulator")
+parser.add_argument(
+    "-o", "--orderbook-path", required=True, help="Path to the orderbook csv"
+)
+parser.add_argument(
+    "-m", "--messages-path", required=True, help="Path to the messages csv"
+)
+args = parser.parse_args()
+
 # If set to 0 then algorithm will run on every tick
 ALGORITHM_WAKEUP_PERIOD = timedelta(seconds=1)
 ALGORITHM_LATENCY = timedelta(microseconds=5)
@@ -73,8 +83,8 @@ algorithm_risk_state = AlgorithmRiskState(RiskStats(initial_budget))
 market_bar: MarketBar | None = None
 
 with Streamer(
-    Path("data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv"),
-    Path("data/AAPL_2026-01-02_34140000_57660000_message_10.csv"),
+    Path(args.orderbook_path),
+    Path(args.messages_path),
 ) as s:
     snapshot = s.get_next()
     if snapshot is None:
@@ -127,6 +137,7 @@ with Streamer(
                             market.get_market_state(1),
                             algorithm_risk_state,
                             market_bar,
+                            time,
                         )
                     )
                     heappush(
