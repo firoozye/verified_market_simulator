@@ -2,6 +2,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TextIO
+from zoneinfo import ZoneInfo
 
 from src.models import EventType, Message, MessageDirection, Order, Snapshot
 
@@ -140,6 +141,11 @@ class Streamer:
             date_match = re.search(r"([0-9]+)-([0-9]+)-([0-9]+)", messages_date)
             if date_match:
                 year, month, day = date_match.groups()
-                return datetime(year=int(year), month=int(month), day=int(day))
+                return datetime(
+                    year=int(year),
+                    month=int(month),
+                    day=int(day),
+                    tzinfo=ZoneInfo("America/New_York"),
+                )
 
         return None
