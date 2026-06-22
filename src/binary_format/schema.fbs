@@ -1,43 +1,50 @@
 namespace src.binary_format.generated;
 
-enum EventType: int8 {
+enum EventType: uint8 {
     UNKNOWN = 0,
     SUBMIT_ORDER = 1,
     CANCEL = 2,
     DELETE = 3,
-    EXECUTE_VISIBLE = 4,
-    EXECUTE_HIDDEN = 5,
+    // EXECUTE_VISIBLE = 4, 
+    EXECUTE_HIDDEN = 5, 
     CROSS_TRADE = 6,
-    TRADING_HALT = 7
+    TRADING_HALT = 7,
 }
 
-enum MessageDirection: short {
+enum MessageDirection: int8 {
     UNKNOWN = 0,
     SELL = -1,
     BUY = 1
 }
 
 struct Order {
-    size: int64;
+    size: uint64;
     price: int64;
 }
 
 struct Message {
-    event_type: EventType;
     order: Order;
+    order_id: uint64;
+    time: uint64; // Nanoseconds since midnight
+    event_type: EventType;
     direction: MessageDirection;
-    order_id: int64;
-    time: int64; // Total nanoseconds since midnight
 }
 
+// AoS is superior since orders are 
+// the unit for initialising order book 
 table Snapshot {
     asks: [Order];
     bids: [Order];
 }
 
+table Metadata {
+    midnight_epoch: uint64; // Unix timestamp (seconds) for 00:00:00 of this trading day
+    initial_book: Snapshot;
+}
+
+// Represents one day of data
 table Frame {
     message: Message;
-    snapshot: Snapshot;
 }
 
 root_type Frame;

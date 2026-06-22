@@ -1,64 +1,75 @@
-import datetime
+from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 
-from flatbuffers import Builder
+from flatbuffers.builder import Builder
 
-from src.binary_format.generated import Frame, Message, Order, Snapshot
-from src.streamer import Streamer
+import src.binary_format.generated.Message as FMessage
+import src.binary_format.generated.Order as FOrder
+import src.binary_format.generated.Snapshot as FSnapshot
+from src.binary_format.generated import Frame, Metadata
+from src.binary_format.serialisable_models import Message, Snapshot
 
-with open("data/out.dat", "wb") as f:
-    with Streamer(
-        Path("data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv"),
-        Path("data/AAPL_2026-01-02_34140000_57660000_message_10.csv"),
-    ) as s:
-        i = 0
-        res = s.get_next()
-        while res is not None:
-            i += 1
-            print(i)
-            snapshot, message = res
 
-            builder = Builder(1024)
+def serialise(
+    out_path: Path,
+    initial_book: Snapshot,
+    messages: Iterator[Message],
+    date_midnight: datetime,
+):
+    MAGIC_BYTES = b"TVMS"  # The Verified Market Simulator
+    with open(out_path, "wb") as f:
+        f.write(MAGIC_BYTES)
 
-            Snapshot.StartAsksVector(builder, len(snapshot.asks))
+        # Metadata
+        # =========================================================
+        builder = Builder(1024)
 
-            for ask in reversed(snapshot.asks):
-                Order.CreateOrder(builder, ask.size, ask.price)
+        FSnapshot.StartAsksVector(builder, len(initial_book.asks))
 
-            asks_offset = builder.EndVector()
+        for ask in reversed(initial_book.asks):
+            FOrder.CreateOrder(builder, ask.size, ask.price)
 
-            Snapshot.StartBidsVector(builder, len(snapshot.bids))
+        asks_offset = builder.EndVector()
 
-            for bid in reversed(snapshot.bids):
-                Order.CreateOrder(builder, bid.size, bid.price)
+        FSnapshot.StartBidsVector(builder, len(initial_book.bids))
 
-            bids_offset = builder.EndVector()
+        for bid in reversed(initial_book.bids):
+            FOrder.CreateOrder(builder, bid.size, bid.price)
 
-            Snapshot.Start(builder)
-            Snapshot.AddAsks(builder, asks_offset)
-            Snapshot.AddBids(builder, bids_offset)
-            snapshot_offset = Snapshot.End(builder)
+        bids_offset = builder.EndVector()
+
+        FSnapshot.Start(builder)
+        FSnapshot.AddAsks(builder, asks_offset)
+        FSnapshot.AddBids(builder, bids_offset)
+        snapshot_offset = FSnapshot.End(builder)
+
+        Metadata.Start(builder)
+        Metadata.AddMidnightEpoch(builder, int(date_midnight.timestamp()))
+        Metadata.AddInitialBook(builder, snapshot_offset)
+        metadata_offset = Metadata.End(builder)
+        builder.FinishSizePrefixed(metadata_offset)
+
+        raw_bytes = builder.Output()
+        f.write(raw_bytes)
+
+        for message in messages:
+            builder.Clear()
 
             Frame.Start(builder)
-            Frame.AddSnapshot(builder, snapshot_offset)
             Frame.AddMessage(
                 builder,
-                Message.CreateMessage(
+                FMessage.CreateMessage(
                     builder,
-                    message.event_type.value,
                     message.order.size,
                     message.order.price,
-                    message.direction.value,
                     message.order_id,
-                    int(
-                        (message.time - datetime.datetime(1970, 1, 1)).total_seconds()
-                        * 10**9
-                    ),
+                    message.time,
+                    message.event_type.value,
+                    message.direction.value,
                 ),
             )
             frame_offset = Frame.End(builder)
             builder.FinishSizePrefixed(frame_offset)
             raw_bytes = builder.Output()
             f.write(raw_bytes)
-
-            res = s.get_next()
