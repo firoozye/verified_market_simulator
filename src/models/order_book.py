@@ -1,6 +1,7 @@
 import bisect
 from abc import ABC
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Generic, Self, TypeVar
 
 from src.decorators import invariant
@@ -25,14 +26,14 @@ class OrderBook(ABC, Generic[Stats]):
     asks: tuple[OrderWithId, ...] = ()
 
     @invariant("Maintains a sorted list of bids and asks")
-    def add_new_message(self, message: PartialMessage) -> Self:
+    def add_new_message(self, message: PartialMessage, time: datetime) -> Self:
         if message.event_type == EventType.SUBMIT_ORDER:
-            return self.submit_order_type(message)
+            return self.submit_order_type(message, time)
         if message.event_type == EventType.CANCEL:
             return self.cancel_type(message.order_id, message.direction)
         raise ValueError("Unknown event_type for a message")
 
-    def submit_order_type(self, message: PartialMessage) -> Self:
+    def submit_order_type(self, message: PartialMessage, time: datetime) -> Self:
         order_with_id = OrderWithId(
             size=message.order.size,
             price=message.order.price,

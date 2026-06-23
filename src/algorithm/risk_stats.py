@@ -1,5 +1,7 @@
 from dataclasses import dataclass, replace
+from datetime import datetime
 
+from src.helpers import is_regular_trading_hours
 from src.models import EventType, MessageDirection, Order, PartialMessage
 
 
@@ -18,7 +20,9 @@ class RiskStats:
     def get_selling_power(self) -> int:
         return self.position - self.lockedPosition
 
-    def check_risk_levels(self, message: PartialMessage) -> bool:
+    def check_risk_levels(self, message: PartialMessage, time: datetime) -> bool:
+        if not is_regular_trading_hours(time):
+            return False
         if message.event_type != EventType.SUBMIT_ORDER:
             return True
         order = message.order
