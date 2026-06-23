@@ -1,4 +1,3 @@
-from copy import deepcopy
 from dataclasses import dataclass, field
 
 from sortedcontainers import SortedDict
@@ -20,13 +19,13 @@ from src.models.models import (
 @dataclass(slots=True, frozen=True)
 class MarketOrderBook:
     orders: dict[OrderId, OrderWithId] = field(default_factory=dict)
-    bids: SortedDict[Price, Level] = field(default_factory=SortedDict)
-    asks: SortedDict[Price, Level] = field(default_factory=SortedDict)
+    bids: SortedDict[Price, Level] = field(default_factory=SortedDict)  # pyright: ignore[reportInvalidTypeArguments]
+    asks: SortedDict[Price, Level] = field(default_factory=SortedDict)  # pyright: ignore[reportInvalidTypeArguments]
 
     def to_snapshot(self) -> Snapshot:
         return Snapshot(
-            bids=[Order(level[0], price) for price, level in self.bids.items()],
-            asks=[Order(level[0], price) for price, level in self.asks.items()],
+            bids=tuple(Order(level[0], price) for price, level in self.bids.items()),
+            asks=tuple(Order(level[0], price) for price, level in self.asks.items()),
         )
 
     def get_next_queue_position(self, price: Price, direction: MessageDirection) -> int:
@@ -51,7 +50,7 @@ class MarketOrderBook:
         new_orders[message.order_id] = new_order
 
         if message.direction == MessageDirection.SELL:
-            new_asks = deepcopy(self.asks)
+            new_asks = self.asks.copy()
             if message.order.price in new_asks:
                 total_quantity, order_queue = new_asks[message.order.price]
                 new_asks[message.order.price] = (
@@ -65,7 +64,7 @@ class MarketOrderBook:
                 )
             return MarketOrderBook(orders=new_orders, bids=self.bids, asks=new_asks)
         else:
-            new_bids = deepcopy(self.bids)
+            new_bids = self.bids.copy()
             if message.order.price in new_bids:
                 total_quantity, order_queue = new_bids[message.order.price]
                 new_bids[message.order.price] = (
@@ -142,7 +141,7 @@ class MarketOrderBook:
             )
 
         if message.direction == MessageDirection.SELL:
-            new_asks = deepcopy(self.asks)
+            new_asks = self.asks.copy()
             old_level = new_asks[target_order.price]
             new_level, delta, start_pos = self._apply_queue_reduction(
                 target_order_id, remove_qty, old_level, is_full_remove
@@ -162,7 +161,7 @@ class MarketOrderBook:
                 start_queue_position=start_pos,
             )
         else:
-            new_bids = deepcopy(self.bids)
+            new_bids = self.bids.copy()
             old_level = new_bids[target_order.price]
             new_level, delta, start_pos = self._apply_queue_reduction(
                 target_order_id, remove_qty, old_level, is_full_remove

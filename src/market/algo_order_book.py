@@ -31,8 +31,8 @@ type AlgoOrderqueue = tuple[
 
 @dataclass(slots=True, frozen=False)
 class AlgoOrderBook:
-    bids: SortedDict[Price, AlgoOrderqueue] = field(default_factory=SortedDict)
-    asks: SortedDict[Price, AlgoOrderqueue] = field(default_factory=SortedDict)
+    bids: SortedDict[Price, AlgoOrderqueue] = field(default_factory=SortedDict)  # pyright: ignore[reportInvalidTypeArguments]
+    asks: SortedDict[Price, AlgoOrderqueue] = field(default_factory=SortedDict)  # pyright: ignore[reportInvalidTypeArguments]
     pnl: int = 0
 
     @invariant("Maintains a queue position sorted list of bids and asks")
