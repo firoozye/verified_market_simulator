@@ -155,16 +155,16 @@ class ExecutionBook:
     ) -> tuple["ExecutionBook", tuple[ExecutedOrderReport, ...]]:
         match message.event_type:
             case EventType.SUBMIT_ORDER:
-                return self.process_new_algo_message(message)
+                return self.process_new_algo_submit_order(message)
             case EventType.CANCEL:
-                new_algo_order_book = self.algo_order_book.process_cancel_order(message)
+                new_algo_order_book = self.algo_order_book.cancel_order(message)
                 return ExecutionBook(
                     algo_order_book=new_algo_order_book,
                     market_order_book=self.market_order_book,
                     consumed_order_volume=self.consumed_order_volume,
                 ), tuple()
             case EventType.DELETE:
-                new_algo_order_book = self.algo_order_book.process_delete_order(message)
+                new_algo_order_book = self.algo_order_book.delete_order(message)
                 return ExecutionBook(
                     algo_order_book=new_algo_order_book,
                     market_order_book=self.market_order_book,

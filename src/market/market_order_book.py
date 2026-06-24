@@ -101,13 +101,17 @@ class MarketOrderBook:
             is_full_remove = (message.event_type == EventType.DELETE) or (
                 message.order.size >= target_order.size
             )
-            return message.order_id, message.order.size, is_full_remove
+            return (
+                message.order_id,
+                min(message.order.size, target_order.size),
+                is_full_remove,
+            )
 
         anon_id = -message.order.price
         if anon_id in self.orders:
             target_order = self.orders[anon_id]
             is_full_remove = target_order.size <= message.order.size
-            return anon_id, message.order.size, is_full_remove
+            return anon_id, min(message.order.size, target_order.size), is_full_remove
 
         # If it's not in the book and not in the top 10 anonymous levels,
         # it was too deep to track. We ignore it.
