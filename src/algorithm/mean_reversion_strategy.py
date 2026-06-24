@@ -146,6 +146,13 @@ class MeanReversionStrategy(Algorithm[MeanReversionState]):
         return replace(state, active_orders=new_active)
 
     @override
+    def on_partial_filled_order(
+        self, state: MeanReversionState, filledOrder: int
+    ) -> MeanReversionState:
+        # Keep partially filled orders active until fully filled or cancelled.
+        return state
+
+    @override
     def on_cancelled_order(
         self, state: MeanReversionState, cancelledOrder: int
     ) -> MeanReversionState:

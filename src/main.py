@@ -18,7 +18,7 @@ from src.helpers import (
 )
 from src.market.execution_book import ExecutionBook
 from src.market_bar import MarketBar
-from src.models.models import EventType, Message, OrderState, PartialMessage, Snapshot
+from src.models.models import EventType, Message, PartialMessage, Snapshot
 from src.streamer import Streamer
 
 event_counter = count()
@@ -109,6 +109,15 @@ with Streamer(
                     message
                 )
 
+                if fills:
+                    user_state, algorithm_risk_state = (
+                        algorithm.internal_on_fill_reports(
+                            user_state,
+                            list(fills),
+                            algorithm_risk_state,
+                        )
+                    )
+
                 if market_bar is not None:
                     market_bar = market_bar.add_new_message(message)
                 else:
@@ -177,14 +186,10 @@ with Streamer(
                     ):
                         cancelled_orders.append(partial_msg.order_id)
 
-                # Extract completely filled orders to appease
-                # the generic algorithm risk limits
-                fully_filled_ids = [
-                    f.order_id for f in all_fills if f.order_state == OrderState.FILLED
-                ]
-
-                user_state, algorithm_risk_state = algorithm.internal_on_filled_orders(
-                    user_state, fully_filled_ids, algorithm_risk_state
+                user_state, algorithm_risk_state = algorithm.internal_on_fill_reports(
+                    user_state,
+                    all_fills,
+                    algorithm_risk_state,
                 )
                 user_state, algorithm_risk_state = (
                     algorithm.internal_on_cancelled_order(
