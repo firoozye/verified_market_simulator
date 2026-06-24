@@ -111,14 +111,14 @@ class ExecutionBook:
                 historical_exec = HistoricalOrderExecution(
                     direction=message.direction,
                     price=message.order.price,
-                    executed_size=message.order.size,
+                    executed_size=max(0, -queue_position_delta.delta),
                     queue_position=queue_position_delta.start_queue_position,
                 )
                 new_algo_order_book, fills = (
                     self.algo_order_book.match_with_market_execution(historical_exec)
                 )
 
-                # advance the queue position for any remaining algo orders at this price
+                # Advance queue positions for remaining algo orders at this level.
                 new_algo_order_book = new_algo_order_book.apply_queue_position_delta(
                     queue_position_delta
                 )

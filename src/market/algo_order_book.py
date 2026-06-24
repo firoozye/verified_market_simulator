@@ -78,9 +78,13 @@ class AlgoOrderBook:
                 new_level = []
                 for order in level:
                     if order.queue_position >= delta.start_queue_position:
-                        new_order = replace(
-                            order, queue_position=order.queue_position + delta.delta
+                        # Rebase to the execution start boundary so partial overlaps
+                        # cannot overshoot into invalid negative/front positions.
+                        new_queue_position = max(
+                            delta.start_queue_position,
+                            order.queue_position + delta.delta,
                         )
+                        new_order = replace(order, queue_position=new_queue_position)
                         new_level.append(new_order)
                     else:
                         new_level.append(order)
@@ -97,9 +101,13 @@ class AlgoOrderBook:
                 new_level = []
                 for order in level:
                     if order.queue_position >= delta.start_queue_position:
-                        new_order = replace(
-                            order, queue_position=order.queue_position + delta.delta
+                        # Rebase to the execution start boundary so partial overlaps
+                        # cannot overshoot into invalid negative/front positions.
+                        new_queue_position = max(
+                            delta.start_queue_position,
+                            order.queue_position + delta.delta,
                         )
+                        new_order = replace(order, queue_position=new_queue_position)
                         new_level.append(new_order)
                     else:
                         new_level.append(order)
@@ -191,8 +199,11 @@ class AlgoOrderBook:
     def match_with_market_execution(
         self, executed_order: HistoricalOrderExecution
     ) -> tuple["AlgoOrderBook", tuple[ExecutedOrderReport, ...]]:
+        # We match the historical execution with algo orders
+        # that would have been executed based on queue position and size.
         exec_start = executed_order.queue_position
         exec_end = exec_start + executed_order.executed_size
+        used_size = 0
 
         target_dict = (
             self.asks
@@ -213,8 +224,10 @@ class AlgoOrderBook:
 
             overlap_qty = max(0, min(exec_end, algo_end) - max(exec_start, algo_start))
 
-            if overlap_qty > 0:
+            if overlap_qty > 0 and used_size < executed_order.executed_size:
+                overlap_qty = min(overlap_qty, executed_order.executed_size - used_size)
                 new_filled_size = order.filled_size + overlap_qty
+                used_size += overlap_qty
                 new_order = replace(
                     order,
                     filled_size=new_filled_size,
