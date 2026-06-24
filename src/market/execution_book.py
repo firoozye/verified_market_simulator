@@ -153,6 +153,29 @@ class ExecutionBook:
     def process_new_algo_message(
         self, message: Message
     ) -> tuple["ExecutionBook", tuple[ExecutedOrderReport, ...]]:
+        match message.event_type:
+            case EventType.SUBMIT_ORDER:
+                return self.process_new_algo_message(message)
+            case EventType.CANCEL:
+                new_algo_order_book = self.algo_order_book.process_cancel_order(message)
+                return ExecutionBook(
+                    algo_order_book=new_algo_order_book,
+                    market_order_book=self.market_order_book,
+                    consumed_order_volume=self.consumed_order_volume,
+                ), tuple()
+            case EventType.DELETE:
+                new_algo_order_book = self.algo_order_book.process_delete_order(message)
+                return ExecutionBook(
+                    algo_order_book=new_algo_order_book,
+                    market_order_book=self.market_order_book,
+                    consumed_order_volume=self.consumed_order_volume,
+                ), tuple()
+            case _:
+                raise ValueError(f"Unsupported event type: {message.event_type}")
+
+    def process_new_algo_submit_order(
+        self, message: Message
+    ) -> tuple["ExecutionBook", tuple[ExecutedOrderReport, ...]]:
         fills = []
         remaining_size = message.order.size
         new_consumed_volume = dict(self.consumed_order_volume)
