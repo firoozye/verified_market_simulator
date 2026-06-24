@@ -111,6 +111,83 @@ class AlgoOrderBook:
 
             return self
 
+    def cancel_order(self, message: Message) -> "AlgoOrderBook":
+        # partial reduction of order_size
+        if message.direction == MessageDirection.SELL:
+            if message.order.price in self.asks:
+                level = self.asks[message.order.price]
+                new_level = []
+                for order in level:
+                    if order.order_id == message.order_id:
+                        new_order = replace(
+                            order,
+                            size=order.size - message.order.size,
+                        )
+                        if new_order.size > 0:
+                            new_level.append(new_order)
+                    else:
+                        new_level.append(order)
+                return AlgoOrderBook(
+                    asks=SortedDict(
+                        {**self.asks, message.order.price: tuple(new_level)}
+                    ),
+                    bids=self.bids,
+                    pnl=self.pnl,
+                )
+        else:
+            if message.order.price in self.bids:
+                level = self.bids[message.order.price]
+                new_level = []
+                for order in level:
+                    if order.order_id == message.order_id:
+                        new_order = replace(
+                            order,
+                            size=order.size - message.order.size,
+                        )
+                        if new_order.size > 0:
+                            new_level.append(new_order)
+                    else:
+                        new_level.append(order)
+                return AlgoOrderBook(
+                    bids=SortedDict(
+                        {**self.bids, message.order.price: tuple(new_level)}
+                    ),
+                    asks=self.asks,
+                    pnl=self.pnl,
+                )
+
+        return self
+
+    def delete_order(self, message: Message) -> "AlgoOrderBook":
+        if message.direction == MessageDirection.SELL:
+            if message.order.price in self.asks:
+                level = self.asks[message.order.price]
+                new_level = [
+                    order for order in level if order.order_id != message.order_id
+                ]
+                return AlgoOrderBook(
+                    asks=SortedDict(
+                        {**self.asks, message.order.price: tuple(new_level)}
+                    ),
+                    bids=self.bids,
+                    pnl=self.pnl,
+                )
+        else:
+            if message.order.price in self.bids:
+                level = self.bids[message.order.price]
+                new_level = [
+                    order for order in level if order.order_id != message.order_id
+                ]
+                return AlgoOrderBook(
+                    bids=SortedDict(
+                        {**self.bids, message.order.price: tuple(new_level)}
+                    ),
+                    asks=self.asks,
+                    pnl=self.pnl,
+                )
+
+        return self
+
     def match_with_market_execution(
         self, executed_order: HistoricalOrderExecution
     ) -> tuple["AlgoOrderBook", tuple[ExecutedOrderReport, ...]]:
