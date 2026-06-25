@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from datetime import datetime
 from typing import Generic, TypeVar
 
 from src.market_bar import MarketBar
@@ -16,12 +17,13 @@ class Algorithm(ABC, Generic[UserState]):
         visibleMarketState: VisibleMarketState,
         algorithmRiskState: AlgorithmRiskState,
         market_bar: MarketBar | None,
+        time: datetime,
     ) -> tuple[list[PartialMessage], UserState, AlgorithmRiskState]:
         messages, newState = self.process(
-            state, visibleMarketState, algorithmRiskState, market_bar
+            state, visibleMarketState, algorithmRiskState, market_bar, time
         )
         for message in messages:
-            algorithmRiskState = algorithmRiskState.add_new_message(message)
+            algorithmRiskState = algorithmRiskState.add_new_message(message, time)
         return messages, newState, algorithmRiskState
 
     def internal_on_filled_orders(
@@ -55,6 +57,7 @@ class Algorithm(ABC, Generic[UserState]):
         visibleMarketState: VisibleMarketState,
         algorithmRiskState: AlgorithmRiskState,
         market_bar: MarketBar | None,
+        time: datetime,
     ) -> tuple[list[PartialMessage], UserState]:
         pass
 
