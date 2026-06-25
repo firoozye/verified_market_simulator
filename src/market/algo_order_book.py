@@ -129,7 +129,9 @@ class AlgoOrderBook:
                     if order.order_id == message.order_id:
                         new_order = replace(
                             order,
-                            size=order.size - message.order.size,
+                            size=max(
+                                0, order.size - order.filled_size - message.order.size
+                            ),
                         )
                         if new_order.size > 0:
                             new_level.append(new_order)
@@ -150,7 +152,9 @@ class AlgoOrderBook:
                     if order.order_id == message.order_id:
                         new_order = replace(
                             order,
-                            size=order.size - message.order.size,
+                            size=max(
+                                0, order.size - order.filled_size - message.order.size
+                            ),
                         )
                         if new_order.size > 0:
                             new_level.append(new_order)
