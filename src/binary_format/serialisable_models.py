@@ -20,6 +20,7 @@ class MessageDirection(Enum):
 
 @dataclass(slots=True, frozen=True)
 class Order:
+    id: int
     size: int
     price: int
 
@@ -29,7 +30,6 @@ class Message:
     event_type: EventType
     order: Order
     direction: MessageDirection
-    order_id: int
     time: int  # Total nanoseconds since midnight
 
 

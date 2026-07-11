@@ -1,0 +1,208 @@
+import csv
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from src.binary_format.serialisable_models import (
+    EventType,
+    Message,
+    MessageDirection,
+    Order,
+    Snapshot,
+)
+from src.binary_format.serialise import serialise
+
+
+def parse_time(time_str: str) -> int:
+    # LOBSTER time is seconds from midnight (e.g., 34200.012345678)
+    # Convert to nanoseconds
+    return int(float(time_str) * 1_000_000_000)
+
+
+def main():
+    if len(sys.argv) != 4:
+        print(
+            "Usage: python -m src.preprocessor.main "
+            "<message_csv> <orderbook_csv> <output_bin>"
+        )
+        sys.exit(1)
+
+    message_file = Path(sys.argv[1])
+    orderbook_file = Path(sys.argv[2])
+    out_path = Path(sys.argv[3])
+
+    print("Pass 1: Discovering Pre-Existing Orders...")
+    known_ids = set()
+    # order_id -> {"price": int, "direction": int, "size": int}
+    pre_existing_orders = {}
+
+    with open(message_file, "r") as f:
+        reader = csv.reader(f)
+        for row in reader:
+            event_type = int(row[1])
+            order_id = int(row[2])
+            size = int(row[3])
+            price = int(row[4])
+            direction = int(row[5])
+
+            if event_type == 1:
+                known_ids.add(order_id)
+            elif event_type in (2, 3, 4):
+                if order_id not in known_ids:
+                    if order_id not in pre_existing_orders:
+                        pre_existing_orders[order_id] = {
+                            "price": price,
+                            "direction": direction,
+                            "size": 0,
+                        }
+                    pre_existing_orders[order_id]["size"] += size
+
+    print(f"Found {len(pre_existing_orders)} pre-existing orders.")
+
+    print("Reconstructing Initial Snapshot...")
+    # Read first line of orderbook
+    with open(orderbook_file, "r") as f:
+        first_row = next(csv.reader(f))
+
+    # Parse LOBSTER L2 snapshot
+    snapshot_asks = {}  # price -> size
+    snapshot_bids = {}  # price -> size
+
+    for i in range(0, len(first_row), 4):
+        ask_p = int(first_row[i])
+        ask_s = int(first_row[i + 1])
+        bid_p = int(first_row[i + 2])
+        bid_s = int(first_row[i + 3])
+        if ask_p > 0 and ask_s > 0:
+            snapshot_asks[ask_p] = ask_s
+        if bid_p > 0 and bid_s > 0:
+            snapshot_bids[bid_p] = bid_s
+
+    asks = []
+    bids = []
+
+    # Inject pre-existing orders
+    for order_id, info in pre_existing_orders.items():
+        price = info["price"]
+        direction = info["direction"]
+        size = info["size"]
+
+        if direction == -1:  # SELL / ASK
+            if price in snapshot_asks:
+                snapshot_asks[price] -= size
+            asks.append(Order(id=order_id, size=size, price=price))
+        else:  # BUY / BID
+            if price in snapshot_bids:
+                snapshot_bids[price] -= size
+            bids.append(Order(id=order_id, size=size, price=price))
+
+    # Add remaining anonymous blocks
+    SYNTHETIC_ID_BASE = 1_000_000_000_000
+    for price, size in snapshot_asks.items():
+        if size > 0:
+            asks.append(Order(id=SYNTHETIC_ID_BASE + price, size=size, price=price))
+    for price, size in snapshot_bids.items():
+        if size > 0:
+            bids.append(Order(id=SYNTHETIC_ID_BASE + price, size=size, price=price))
+
+    # Sort strictly by price (bids descending, asks ascending) for binary format
+    asks.sort(key=lambda o: o.price)
+    bids.sort(key=lambda o: o.price, reverse=True)
+
+    initial_book = Snapshot(asks=tuple(asks), bids=tuple(bids))
+
+    print("Pass 2: Generating Binary Feed...")
+
+    def message_generator():
+        with open(message_file, "r") as f:
+            reader = csv.reader(f)
+            for row in reader:
+                time_ns = parse_time(row[0])
+                event_type_raw = int(row[1])
+                order_id = int(row[2])
+                size = int(row[3])
+                price = int(row[4])
+                direction_raw = int(row[5])
+
+                direction = (
+                    MessageDirection(direction_raw)
+                    if direction_raw in (-1, 1)
+                    else MessageDirection.UNKNOWN
+                )
+
+                # For unknown order_ids hitting anonymous blocks
+                # We use the synthetic ID
+                if order_id not in known_ids and order_id not in pre_existing_orders:
+                    # It must be hitting an anonymous block
+                    order_id = SYNTHETIC_ID_BASE + price
+
+                if event_type_raw == 1:
+                    yield Message(
+                        event_type=EventType.SUBMIT_ORDER,
+                        order=Order(id=order_id, size=size, price=price),
+                        direction=direction,
+                        time=time_ns,
+                    )
+                elif event_type_raw == 2:
+                    yield Message(
+                        event_type=EventType.CANCEL,
+                        order=Order(id=order_id, size=size, price=price),
+                        direction=direction,
+                        time=time_ns,
+                    )
+                elif event_type_raw == 3:
+                    yield Message(
+                        event_type=EventType.DELETE,
+                        order=Order(id=order_id, size=size, price=price),
+                        direction=direction,
+                        time=time_ns,
+                    )
+                elif event_type_raw == 4:
+                    # EXECUTE_VISIBLE -> Aggressive SUBMIT_ORDER
+                    # We flip the direction! If resting was SELL(-1), aggressive is
+                    # BUY(1)
+                    aggressive_direction = (
+                        MessageDirection.BUY
+                        if direction == MessageDirection.SELL
+                        else MessageDirection.SELL
+                    )
+
+                    # Aggressive order IDs don't matter much to the resting book
+                    yield Message(
+                        event_type=EventType.SUBMIT_ORDER,
+                        order=Order(id=0, size=size, price=price),
+                        direction=aggressive_direction,
+                        time=time_ns,
+                    )
+                elif event_type_raw == 5:
+                    yield Message(
+                        event_type=EventType.EXECUTE_HIDDEN,
+                        order=Order(id=0, size=size, price=price),
+                        direction=direction,  # Direction of the resting hidden order
+                        time=time_ns,
+                    )
+                elif event_type_raw == 6:
+                    yield Message(
+                        event_type=EventType.CROSS_TRADE,
+                        order=Order(id=order_id, size=size, price=price),
+                        direction=direction,
+                        time=time_ns,
+                    )
+                elif event_type_raw == 7:
+                    yield Message(
+                        event_type=EventType.TRADING_HALT,
+                        order=Order(id=order_id, size=size, price=price),
+                        direction=direction,
+                        time=time_ns,
+                    )
+
+    # Date parse from filename (e.g. AAPL_2026-01-02_...)
+    date_str = message_file.name.split("_")[1]
+    date_midnight = datetime.strptime(date_str, "%Y-%m-%d")
+
+    serialise(out_path, initial_book, message_generator(), date_midnight)
+    print(f"Successfully generated {out_path}!")
+
+
+if __name__ == "__main__":
+    main()

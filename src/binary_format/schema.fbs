@@ -5,7 +5,6 @@ enum EventType: uint8 {
     SUBMIT_ORDER = 1,
     CANCEL = 2,
     DELETE = 3,
-    // EXECUTE_VISIBLE = 4, 
     EXECUTE_HIDDEN = 5, 
     CROSS_TRADE = 6,
     TRADING_HALT = 7,
@@ -18,13 +17,13 @@ enum MessageDirection: int8 {
 }
 
 struct Order {
+    id: uint64;
     size: uint64;
     price: int64;
 }
 
 struct Message {
     order: Order;
-    order_id: uint64;
     time: uint64; // Nanoseconds since midnight
     event_type: EventType;
     direction: MessageDirection;

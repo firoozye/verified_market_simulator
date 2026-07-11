@@ -28,14 +28,14 @@ def serialise(
         FSnapshot.StartAsksVector(builder, len(initial_book.asks))
 
         for ask in reversed(initial_book.asks):
-            FOrder.CreateOrder(builder, ask.size, ask.price)
+            FOrder.CreateOrder(builder, ask.id, ask.size, ask.price)
 
         asks_offset = builder.EndVector()
 
         FSnapshot.StartBidsVector(builder, len(initial_book.bids))
 
         for bid in reversed(initial_book.bids):
-            FOrder.CreateOrder(builder, bid.size, bid.price)
+            FOrder.CreateOrder(builder, bid.id, bid.size, bid.price)
 
         bids_offset = builder.EndVector()
 
@@ -61,9 +61,9 @@ def serialise(
                 builder,
                 FMessage.CreateMessage(
                     builder,
+                    message.order.id,
                     message.order.size,
                     message.order.price,
-                    message.order_id,
                     message.time,
                     message.event_type.value,
                     message.direction.value,
