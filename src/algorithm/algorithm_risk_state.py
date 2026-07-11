@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Self, override
 
 from src.exceptions.invalidAlgoDecision import InvalidAlgoDecision
+from src.market.algo_metrics import AlgorithmPerformanceMetrics
 from src.models import MessageDirection, OrderBook, PartialMessage
 from src.models.models import OrderState, OrderWithId
 
@@ -11,6 +12,8 @@ from .risk_stats import RiskStats
 
 @dataclass(slots=True, frozen=True)
 class AlgorithmRiskState(OrderBook[RiskStats]):
+    metrics: AlgorithmPerformanceMetrics | None = None
+
     def check_risk(self, message: PartialMessage, time: datetime) -> bool:
         return self.stats.check_risk_levels(message, time)
 
