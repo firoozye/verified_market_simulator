@@ -66,6 +66,8 @@
             opam
             ocamlformat
             ocamlPackages.ocaml-lsp
+            coq
+            pkg-config
           ];
 
           shellHook = ''
