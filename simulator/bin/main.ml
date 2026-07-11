@@ -72,6 +72,7 @@ let process_file path =
   let count = ref 0 in
   let current_book = ref book_with_bids in
   
+  let out_ch = open_out "data/ocaml_test_book.csv" in
   while !offset + 34 <= size do
     let cur = !offset in
     let ev_type_int = read_uint8 buf cur in
@@ -91,13 +92,21 @@ let process_file path =
     let (next_book, _) = Market_book.process_message !current_book msg in
     current_book := next_book;
     
+    if !count = 1000000 then begin
+      let csv_line = Market_book.to_lobster_csv !current_book 10 in
+      Printf.fprintf out_ch "%s\n" csv_line
+    end;
+    if !count mod 100000 = 0 then Printf.printf "Processed %d messages\n%!" !count;
+    
     offset := cur + 34;
     count := !count + 1
   done;
+  close_out out_ch;
   
   Printf.printf "Successfully matched %d messages completely functionally! EOF reached.\n" !count;
   let total_orders = Market_book.OrderMap.cardinal !current_book.orders in
   Printf.printf "Final Open Orders in Book: %d\n" total_orders;
+  
   Unix.close fd
 
 let () =
