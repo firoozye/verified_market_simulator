@@ -113,7 +113,60 @@ def test_passive_queue_fill():
     assert remaining.queue_position == 0
 
 
+def test_jit_hidden_execution():
+    print("Running test_jit_hidden_execution...")
+    # 1. Initialize Book with 100 shares at ask 10000
+    snapshot = Snapshot(
+        asks=(Order(size=100, price=10000),), bids=(Order(size=100, price=9000),)
+    )
+    eb = ExecutionBook().initialize_from_snapshot(snapshot)
+
+    # 2. Algo submits passive SELL for 50 shares at 10000.
+    # It will queue behind the existing 100 visible shares in the market book.
+    msg1 = Message(
+        time=datetime.fromtimestamp(1),
+        event_type=EventType.SUBMIT_ORDER,
+        order_id=4,
+        order=Order(size=50, price=10000),
+        direction=MessageDirection.SELL,
+    )
+    eb, fills_algo = eb.process_new_algo_message(msg1)
+
+    assert len(fills_algo) == 0, "Algo order should be passive and not get filled"
+
+    # Verify queue position
+    algo_asks = eb.algo_order_book.asks[10000]
+    assert len(algo_asks) == 1
+    assert algo_asks[0].queue_position == 100, (
+        f"Expected queue pos 100, got {algo_asks[0].queue_position}"
+    )
+
+    # 3. An EXECUTE_HIDDEN occurs for 120 shares at 10000.
+    # Because it is an unknown ID, MarketOrderBook resolves its start_queue_position
+    # to 100 (the total visible size of the market book at that price).
+    # Since the algo is sitting at queue position 100, the 120 volume spills over
+    # and fills the algo's entire 50 shares!
+    market_msg = Message(
+        time=datetime.fromtimestamp(2),
+        event_type=EventType.EXECUTE_HIDDEN,
+        order_id=9999,  # Unknown hidden ID
+        order=Order(size=120, price=10000),
+        direction=MessageDirection.SELL,
+    )
+    eb, fills_market = eb.process_new_market_message(market_msg)
+
+    assert len(fills_market) == 1, (
+        "Expected algo to steal the fill from the hidden execution!"
+    )
+    assert fills_market[0].filled_size == 50, (
+        f"Expected 50 passive fill, got {fills_market[0].filled_size}"
+    )
+    assert fills_market[0].order_state == OrderState.FILLED
+    print("test_jit_hidden_execution passed!\n")
+
+
 if __name__ == "__main__":
     test_aggressive_ghost_fill()
     test_passive_queue_fill()
+    test_jit_hidden_execution()
     print("All rigor tests passed mathematically!")

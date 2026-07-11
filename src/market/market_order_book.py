@@ -120,16 +120,26 @@ class MarketOrderBook:
     def _reduce_liquidity(
         self, message: Message
     ) -> tuple["MarketOrderBook", QueuePositionDelta]:
-        target_order_id, remove_qty, is_full_remove = self._get_target_order_details(
-            message
-        )
+        if message.event_type == EventType.EXECUTE_HIDDEN:
+            target_order_id = None
+        else:
+            target_order_id, remove_qty, is_full_remove = (
+                self._get_target_order_details(message)
+            )
 
         if target_order_id is None:
+            visible_level = (
+                self.asks.get(message.order.price)
+                if message.direction == MessageDirection.SELL
+                else self.bids.get(message.order.price)
+            )
+            total_visible_size = visible_level[0] if visible_level else 0
+
             return self, QueuePositionDelta(
                 side=message.direction,
                 price=message.order.price,
-                delta=0,
-                start_queue_position=-1,
+                delta=-message.order.size,
+                start_queue_position=total_visible_size,
             )
 
         new_orders = dict(self.orders)

@@ -102,7 +102,7 @@ class ExecutionBook:
                     market_order_book=new_market_order_book,
                     consumed_order_volume=self.consumed_order_volume,
                 ), tuple()
-            case EventType.EXECUTE_VISIBLE:
+            case EventType.EXECUTE_VISIBLE | EventType.EXECUTE_HIDDEN:
                 new_market_order_book, queue_position_delta = (
                     self.market_order_book.process_execute_order(message)
                 )
@@ -133,12 +133,6 @@ class ExecutionBook:
                     market_order_book=new_market_order_book,
                     consumed_order_volume=self.consumed_order_volume,
                 ), tuple(fills)
-            case EventType.EXECUTE_HIDDEN:
-                return (
-                    self,
-                    tuple(),
-                )  # For hidden executions, we do not update the order book state since
-            # the orders are hidden and not visible to the algorithm.
             # However, we may want to log or track these events for analysis.
             case EventType.CROSS_TRADE:
                 return (
