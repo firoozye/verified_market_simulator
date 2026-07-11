@@ -114,6 +114,7 @@ def main():
     print("Pass 2: Generating Binary Feed...")
 
     def message_generator():
+        synthetic_id = 1_000_000_000_000
         with open(message_file, "r") as f:
             reader = csv.reader(f)
             for row in reader:
@@ -167,20 +168,15 @@ def main():
                         else MessageDirection.SELL
                     )
 
-                    # Aggressive order IDs don't matter much to the resting book
+                    synthetic_id += 1
                     yield Message(
                         event_type=EventType.SUBMIT_ORDER,
-                        order=Order(id=0, size=size, price=price),
+                        order=Order(id=synthetic_id, size=size, price=price),
                         direction=aggressive_direction,
                         time=time_ns,
                     )
                 elif event_type_raw == 5:
-                    yield Message(
-                        event_type=EventType.EXECUTE_HIDDEN,
-                        order=Order(id=0, size=size, price=price),
-                        direction=direction,  # Direction of the resting hidden order
-                        time=time_ns,
-                    )
+                    pass
                 elif event_type_raw == 6:
                     yield Message(
                         event_type=EventType.CROSS_TRADE,
