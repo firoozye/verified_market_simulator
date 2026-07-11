@@ -10,7 +10,7 @@ from src.binary_format.serialisable_models import (
     Order,
     Snapshot,
 )
-from src.binary_format.serialise import serialise
+from src.binary_format.serialise import serialise_dense
 
 
 def parse_time(time_str: str) -> int:
@@ -200,8 +200,8 @@ def main():
     date_str = message_file.name.split("_")[1]
     date_midnight = datetime.strptime(date_str, "%Y-%m-%d")
 
-    serialise(out_path, initial_book, message_generator(), date_midnight)
-    print(f"Successfully generated {out_path}!")
+    serialise_dense(out_path, initial_book, message_generator(), date_midnight)
+    print(f"Successfully generated {out_path} in dense format!")
 
 
 if __name__ == "__main__":
