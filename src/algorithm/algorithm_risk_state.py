@@ -62,6 +62,13 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
         if applied_fill <= 0:
             return self
 
+        new_metrics = self.metrics
+        if new_metrics is not None:
+            if direction == MessageDirection.SELL:
+                new_metrics = new_metrics.on_filled_ask(order.price, applied_fill)
+            else:
+                new_metrics = new_metrics.on_filled_bid(order.price, applied_fill)
+
         fill_order = OrderWithId(
             size=applied_fill,
             price=order.price,
@@ -72,7 +79,7 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
 
         if order_state == OrderState.FILLED or remaining_size <= 0:
             updated_state = super().cancel_type(order.order_id, direction)
-            return replace(updated_state, stats=updated_stats)
+            return replace(updated_state, stats=updated_stats, metrics=new_metrics)
 
         if direction == MessageDirection.SELL:
             new_asks = tuple(
@@ -83,7 +90,7 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
                 )
                 for o in self.asks
             )
-            return replace(self, asks=new_asks, stats=updated_stats)
+            return replace(self, asks=new_asks, stats=updated_stats, metrics=new_metrics)
 
         new_bids = tuple(
             OrderWithId(
@@ -93,7 +100,7 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
             )
             for o in self.bids
         )
-        return replace(self, bids=new_bids, stats=updated_stats)
+        return replace(self, bids=new_bids, stats=updated_stats, metrics=new_metrics)
 
     def on_cancelled_order(self, cancelledOrderId: int) -> Self:
         maybeOrder = self.get_order_with_id(cancelledOrderId)

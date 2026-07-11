@@ -16,6 +16,7 @@ from src.helpers import (
     market_representation_to_usd,
     usd_to_market_representation,
 )
+from src.market.algo_metrics import AlgorithmPerformanceMetrics
 from src.market.execution_book import ExecutionBook
 from src.market_bar import MarketBar
 from src.models.models import EventType, Message, PartialMessage, Snapshot
@@ -77,7 +78,13 @@ execution_book = ExecutionBook()
 algorithm = MeanReversionStrategy()
 user_state = MeanReversionState()
 initial_budget: int = usd_to_market_representation(100_000)
-algorithm_risk_state = AlgorithmRiskState(RiskStats(initial_budget))
+algorithm_risk_state = AlgorithmRiskState(
+    stats=RiskStats(initial_budget),
+    metrics=AlgorithmPerformanceMetrics(
+        _initial_budget=initial_budget,
+        _algo_bugdet=initial_budget
+    )
+)
 market_bar: MarketBar | None = None
 
 with Streamer(
