@@ -23,6 +23,9 @@ let read_int8 buf offset =
   let b = Char.code buf.{offset} in
   if b > 127 then b - 256 else b
 
+open Simulator_lib.Models
+open Simulator_lib
+
 let process_file path =
   Printf.printf "Memory mapping file: %s\n" path;
   let fd = Unix.openfile path [Unix.O_RDONLY] 0 in
@@ -43,37 +46,58 @@ let process_file path =
   let num_asks = read_uint32_le buf !offset in
   offset := !offset + 4;
   Printf.printf "Initial Asks: %d\n" num_asks;
-  offset := !offset + (num_asks * 24);
+  
+  let rec read_initial_orders acc count dir offset =
+    if count = 0 then (acc, offset)
+    else
+      let id = read_uint64_le buf offset in
+      let sz = read_uint64_le buf (offset + 8) in
+      let price = read_int64_le buf (offset + 16) in
+      let msg = { event_type = Submit; direction = dir; time_ns = 0L; order = { id; size = sz; price } } in
+      let (new_acc, _) = Market_book.process_message acc msg in
+      read_initial_orders new_acc (count - 1) dir (offset + 24)
+  in
+  
+  let (book_with_asks, new_offset) = read_initial_orders Market_book.empty num_asks Sell !offset in
+  offset := new_offset;
   
   let num_bids = read_uint32_le buf !offset in
   offset := !offset + 4;
   Printf.printf "Initial Bids: %d\n" num_bids;
-  offset := !offset + (num_bids * 24);
   
-  Printf.printf "Streaming messages...\n";
+  let (book_with_bids, new_offset) = read_initial_orders book_with_asks num_bids Buy !offset in
+  offset := new_offset;
+  
+  Printf.printf "Streaming messages into pure functional matching engine...\n";
   let count = ref 0 in
+  let current_book = ref book_with_bids in
   
   while !offset + 34 <= size do
     let cur = !offset in
-    let event_type = read_uint8 buf cur in
-    let direction = read_int8 buf (cur + 1) in
+    let ev_type_int = read_uint8 buf cur in
+    let dir_int = read_int8 buf (cur + 1) in
     let time_ns = read_uint64_le buf (cur + 2) in
     let id = read_uint64_le buf (cur + 10) in
     let sz = read_uint64_le buf (cur + 18) in
     let price = read_int64_le buf (cur + 26) in
     
-    if !count < 5 then begin
-      Printf.printf "Msg %d: Event=%d Dir=%d Time=%Ld ID=%Ld Size=%Ld Price=%Ld\n"
-        !count event_type direction time_ns id sz price
-    end else if !count = 5 then begin
-      Printf.printf "... (suppressing further message prints) ...\n"
-    end;
+    let msg = {
+      event_type = event_type_of_int ev_type_int;
+      direction = side_of_int dir_int;
+      time_ns;
+      order = { id; size = sz; price }
+    } in
+    
+    let (next_book, _) = Market_book.process_message !current_book msg in
+    current_book := next_book;
     
     offset := cur + 34;
     count := !count + 1
   done;
   
-  Printf.printf "Successfully parsed %d messages. EOF reached.\n" !count;
+  Printf.printf "Successfully matched %d messages completely functionally! EOF reached.\n" !count;
+  let total_orders = Market_book.OrderMap.cardinal !current_book.orders in
+  Printf.printf "Final Open Orders in Book: %d\n" total_orders;
   Unix.close fd
 
 let () =
