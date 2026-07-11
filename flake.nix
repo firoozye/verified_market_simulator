@@ -65,6 +65,7 @@
             dune_3
             opam
             ocamlformat
+            ocamlPackages.ocaml-lsp
           ];
 
           shellHook = ''
