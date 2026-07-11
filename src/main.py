@@ -210,15 +210,16 @@ with Streamer(
                     else 0
                 )
 
-                print(
-                    format_usd(
-                        market_representation_to_usd(
-                            algorithm_risk_state.stats.capital
-                            + algorithm_risk_state.stats.position * best_bid
-                            - initial_budget
-                            + execution_book.algo_order_book.pnl
-                        )
+                pnl_usd = format_usd(
+                    market_representation_to_usd(
+                        algorithm_risk_state.stats.capital
+                        + algorithm_risk_state.stats.position * best_bid
+                        - initial_budget
+                        + execution_book.algo_order_book.pnl
                     )
+                )
+                print(
+                    f"[{event.time}] PnL: {pnl_usd} | Pos: {algorithm_risk_state.stats.position}"
                 )
             case _:
                 raise Exception("Event not subclassed???")
