@@ -61,6 +61,10 @@
             pre-commit
             flatbuffers
             generate-schemas
+            ocaml
+            dune_3
+            opam
+            ocamlformat
           ];
 
           shellHook = ''

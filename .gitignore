@@ -1,4 +1,4 @@
 *.sock
 __pycache__
 .direnv
-*.pdf
+*.pdfengine/_build
