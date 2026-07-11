@@ -53,6 +53,7 @@
               ps: with ps; [
                 sortedcontainers
                 flatbuffers
+                pytest
               ]
             ))
             ruff

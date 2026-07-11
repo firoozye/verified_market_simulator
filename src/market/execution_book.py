@@ -108,11 +108,16 @@ class ExecutionBook:
                 )
 
                 # Check for passive fills of algo orders at this exact price/queue
+                if queue_position_delta.start_queue_position == -1:
+                    executed_size = 0
+                else:
+                    executed_size = message.order.size
+
                 historical_exec = HistoricalOrderExecution(
                     direction=message.direction,
                     price=message.order.price,
-                    executed_size=max(0, -queue_position_delta.delta),
-                    queue_position=queue_position_delta.start_queue_position,
+                    executed_size=executed_size,
+                    queue_position=max(0, queue_position_delta.start_queue_position),
                 )
                 new_algo_order_book, fills = (
                     self.algo_order_book.match_with_market_execution(historical_exec)

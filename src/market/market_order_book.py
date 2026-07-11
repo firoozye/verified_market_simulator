@@ -129,7 +129,7 @@ class MarketOrderBook:
                 side=message.direction,
                 price=message.order.price,
                 delta=0,
-                start_queue_position=0,
+                start_queue_position=-1,
             )
 
         new_orders = dict(self.orders)
