@@ -1,20 +1,20 @@
+let scratch_buf = Bytes.create 8
+
 let read_int64_le buf offset =
-  let b = Bytes.create 8 in
   for i = 0 to 7 do
-    Bytes.set b i buf.{offset + i}
+    Bytes.set scratch_buf i buf.{offset + i}
   done;
-  Bytes.get_int64_le b 0
+  Bytes.get_int64_le scratch_buf 0
 
 let read_uint64_le buf offset =
   (* In OCaml, int64 is signed, but it will hold the 64 bits perfectly *)
   read_int64_le buf offset
 
 let read_uint32_le buf offset =
-  let b = Bytes.create 4 in
   for i = 0 to 3 do
-    Bytes.set b i buf.{offset + i}
+    Bytes.set scratch_buf i buf.{offset + i}
   done;
-  Bytes.get_int32_le b 0 |> Int32.to_int
+  Bytes.get_int32_le scratch_buf 0 |> Int32.to_int
 
 let read_uint8 buf offset =
   Char.code buf.{offset}
