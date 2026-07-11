@@ -90,7 +90,9 @@ class AlgorithmRiskState(OrderBook[RiskStats]):
                 )
                 for o in self.asks
             )
-            return replace(self, asks=new_asks, stats=updated_stats, metrics=new_metrics)
+            return replace(
+                self, asks=new_asks, stats=updated_stats, metrics=new_metrics
+            )
 
         new_bids = tuple(
             OrderWithId(

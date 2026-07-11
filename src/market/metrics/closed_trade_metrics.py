@@ -7,7 +7,6 @@ from src.market.metrics.biggest_loss import BiggestLoss
 from src.market.metrics.biggest_win import BiggestWin
 from src.market.metrics.closed_trades import ClosedTrade, ClosedTrades
 from src.market.metrics.hit_rate import HitRate
-from src.models.models import OrderWithId
 
 
 @dataclass(frozen=True, slots=True)

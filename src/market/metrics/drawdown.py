@@ -1,8 +1,6 @@
 from dataclasses import dataclass, replace
 from typing import Self
 
-from src.models.models import OrderWithId
-
 
 @dataclass(frozen=True, slots=True)
 class Drawdown:

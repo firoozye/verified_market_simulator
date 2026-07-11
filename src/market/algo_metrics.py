@@ -5,7 +5,6 @@ from src.market.metrics.closed_trade_metrics import ClosedTradeMetrics
 from src.market.metrics.drawdown import Drawdown
 from src.market.metrics.pnl import Pnl
 from src.market.metrics.sharpe_ratio import Sharperatio
-from src.models.models import OrderWithId
 
 
 @dataclass(slots=True, frozen=True)

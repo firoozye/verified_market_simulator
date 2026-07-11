@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
 from typing import Self
 
-from src.models.models import MessageDirection, OrderWithId
+from src.models.models import MessageDirection
 
 
 @dataclass(frozen=True, slots=True)
