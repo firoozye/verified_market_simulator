@@ -219,7 +219,8 @@ with Streamer(
                     )
                 )
                 print(
-                    f"[{event.time}] PnL: {pnl_usd} | Pos: {algorithm_risk_state.stats.position}"
+                    f"[{event.time}] PnL: {pnl_usd} | "
+                    f"Pos: {algorithm_risk_state.stats.position}"
                 )
             case _:
                 raise Exception("Event not subclassed???")
