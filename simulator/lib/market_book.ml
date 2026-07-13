@@ -40,21 +40,19 @@ let rec match_order is_buy price aggressive_size orders map =
         else
           let match_against_level rem_sz queue_rev orders_map =
             let queue = List.rev queue_rev in
-            let rec go sz acc ords = function
-              | [] -> (sz, List.rev acc, ords)
+            let rec go sz acc ords lst =
+              if sz = 0L then (0L, List.rev_append lst acc, ords)
+              else match lst with
+              | [] -> (sz, acc, ords)
               | (oid, pos) :: rest ->
-                  if sz = 0L then (0L, List.rev_append acc ((oid, pos) :: rest), ords)
-                  else
-                    match OrderMap.find_opt oid ords with
-                    | None -> go sz acc ords rest
-                    | Some o ->
-                        if oid = 815557141L then Printf.printf "DEBUG 815557141: match_order executing! agg_is_buy=%b agg_limit=%Ld level_price=%Ld agg_rem_sz=%Ld resting_sz=%Ld\n%!" is_buy price best_price sz o.size;
-                        if o.size <= sz then begin
-                          if oid = 815557141L then Printf.printf "DEBUG 815557141: match_order REMOVED fully\n%!";
-                          go (Int64.sub sz o.size) acc (OrderMap.remove oid ords) rest
-                        end else begin
-                          go 0L ((oid, pos) :: acc) (OrderMap.add oid { o with size = Int64.sub o.size sz } ords) rest
-                        end
+                  match OrderMap.find_opt oid ords with
+                  | None -> go sz acc ords rest
+                  | Some o ->
+                      if o.size <= sz then begin
+                        go (Int64.sub sz o.size) acc (OrderMap.remove oid ords) rest
+                      end else begin
+                        go 0L ((oid, pos) :: acc) (OrderMap.add oid { o with size = Int64.sub o.size sz } ords) rest
+                      end
             in
             go rem_sz [] orders_map queue
           in
@@ -65,21 +63,20 @@ let rec match_order is_buy price aggressive_size orders map =
           in
           match_order is_buy price rem_sz new_orders new_map
 
-let process_new_order book msg =
+let process_new_order book msg is_ioc =
   let is_buy = msg.direction = Buy in
   let target_map = if is_buy then book.asks else book.bids in
   let (remaining_size, new_orders, new_target_map) = match_order is_buy msg.order.price msg.order.size book.orders target_map in
   
   let final_orders =
-    if remaining_size > 0L then begin
-      if msg.order.id = 815557141L then Printf.printf "DEBUG 815557141: process_new_order added\n%!";
+    if remaining_size > 0L && not is_ioc then begin
       OrderMap.add msg.order.id { msg.order with size = remaining_size } new_orders
     end else new_orders
   in
   
   if is_buy then
     let new_bids =
-      if remaining_size > 0L then
+      if remaining_size > 0L && not is_ioc then
         let level =
           match PriceMap.find_opt msg.order.price book.bids with
           | Some l -> { total_volume = Int64.add l.total_volume remaining_size; queue_rev = (msg.order.id, l.total_volume) :: l.queue_rev }
@@ -91,7 +88,7 @@ let process_new_order book msg =
     { orders = final_orders; bids = new_bids; asks = new_target_map }
   else
     let new_asks =
-      if remaining_size > 0L then
+      if remaining_size > 0L && not is_ioc then
         let level =
           match PriceMap.find_opt msg.order.price book.asks with
           | Some l -> { total_volume = Int64.add l.total_volume remaining_size; queue_rev = (msg.order.id, l.total_volume) :: l.queue_rev }
@@ -156,7 +153,6 @@ let reduce_liquidity book msg =
       let total_visible_size = match visible_level_opt with Some l -> l.total_volume | None -> 0L in
       (book, { side = msg.direction; price = msg.order.price; delta = Int64.neg msg.order.size; start_queue_position = total_visible_size })
   | Some target_order_id ->
-      if target_order_id = 815557141L then Printf.printf "DEBUG 815557141: reduce_liquidity called with remove_qty=%Ld is_full=%b\n%!" remove_qty is_full_remove;
       let target_order = OrderMap.find target_order_id book.orders in
       let new_orders =
         if is_full_remove then OrderMap.remove target_order_id book.orders
@@ -209,13 +205,14 @@ let process_initial_order book msg =
 let process_message book msg =
   let default_delta = { side = msg.direction; price = msg.order.price; delta = 0L; start_queue_position = 0L } in
   match msg.event_type with
-  | Submit -> (process_new_order book msg, default_delta)
+  | Submit -> (process_new_order book msg false, default_delta)
+  | SubmitIOC -> (process_new_order book msg true, default_delta)
   | Cancel | Delete ->
       let (b, _) = reduce_liquidity book msg in
       (b, default_delta)
   | _ -> (book, default_delta)
 
-let to_lobster_csv book n =
+let get_top_n_levels book n =
   let asks = PriceMap.bindings book.asks in
   let bids = PriceMap.bindings book.bids in
   let rec take_n acc lst n =
@@ -233,5 +230,8 @@ let to_lobster_csv book n =
     | (ap, al) :: at, [] -> combine at [] (0L :: 0L :: al.total_volume :: ap :: acc)
     | [], (bp, bl) :: bt -> combine [] bt (bl.total_volume :: bp :: 0L :: 0L :: acc)
   in
-  let combined = combine best_asks best_bids [] in
+  combine best_asks best_bids []
+
+let to_lobster_csv book n =
+  let combined = get_top_n_levels book n in
   String.concat "," (List.map Int64.to_string combined)
