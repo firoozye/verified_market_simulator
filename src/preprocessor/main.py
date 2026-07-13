@@ -204,7 +204,7 @@ def main():
 
                     synthetic_id += 1
                     yield Message(
-                        event_type=EventType.SUBMIT_ORDER,
+                        event_type=EventType.SUBMIT_IOC,
                         order=Order(id=synthetic_id, size=size, price=price),
                         direction=aggressive_direction,
                         time=time_ns,

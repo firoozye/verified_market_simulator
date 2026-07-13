@@ -26,7 +26,7 @@ let read_int8 buf offset =
 open Simulator_lib.Models
 open Simulator_lib
 
-let process_file path =
+let process_file path verify_path_opt =
   Printf.printf "Memory mapping file: %s\n" path;
   let fd = Unix.openfile path [Unix.O_RDONLY] 0 in
   let stats = Unix.fstat fd in
@@ -68,11 +68,29 @@ let process_file path =
   let (book_with_bids, new_offset) = read_initial_orders book_with_asks num_bids Buy !offset in
   offset := new_offset;
   
+  (* Setup Verification Track *)
+  let verify_fd, verify_buf, verify_size, verify_offset =
+    match verify_path_opt with
+    | None -> (None, None, 0, ref 0)
+    | Some vp ->
+        Printf.printf "Memory mapping verification file: %s\n" vp;
+        let v_fd = Unix.openfile vp [Unix.O_RDONLY] 0 in
+        let v_stats = Unix.fstat v_fd in
+        let v_size = v_stats.Unix.st_size in
+        let v_mapping = Unix.map_file v_fd Bigarray.char Bigarray.c_layout false [|v_size|] in
+        let v_buf = Bigarray.array1_of_genarray v_mapping in
+        (Some v_fd, Some v_buf, v_size, ref 0)
+  in
+
+  let discrepancies = ref 0 in
+  let verified_count = ref 0 in
+  let out_ch = open_out "data/drift_report.csv" in
+  Printf.fprintf out_ch "Time_ns,OrderID,Level,Type,Expected_Price,Expected_Size,Actual_Price,Actual_Size\n";
+
   Printf.printf "Streaming messages into pure functional matching engine...\n";
   let count = ref 0 in
   let current_book = ref book_with_bids in
   
-  let out_ch = open_out "data/ocaml_test_book.csv" in
   while !offset + 34 <= size do
     let cur = !offset in
     let ev_type_int = read_uint8 buf cur in
@@ -92,23 +110,82 @@ let process_file path =
     let (next_book, _) = Market_book.process_message !current_book msg in
     current_book := next_book;
     
+    (* Verification Logic *)
+    (match verify_buf with
+     | Some v_buf ->
+         let rec try_verify () =
+           if !verify_offset + 336 <= verify_size then begin
+             let target_time = read_int64_le v_buf !verify_offset in
+             let target_id = read_int64_le v_buf (!verify_offset + 8) in
+             if target_time < time_ns then begin
+               (* Verification track fell behind (e.g. skipped event like Event 5 or cross trade) *)
+               verify_offset := !verify_offset + 336;
+               try_verify ()
+             end else if target_time = time_ns && id = target_id then begin
+               (* We hit a verification point! *)
+               incr verified_count;
+               let actual_levels = Market_book.get_top_n_levels !current_book 10 in
+               let rec compare_levels idx actual_list =
+                 if idx >= 40 then ()
+                 else
+                   let expected = read_int64_le v_buf (!verify_offset + 16 + (idx * 8)) in
+                   let actual = match actual_list with hd :: _ -> hd | [] -> 0L in
+                   let is_match =
+                     expected = actual ||
+                     (expected = 9999999999L && actual = 0L) ||
+                     (expected = -9999999999L && actual = 0L)
+                   in
+                   if not is_match then begin
+                     incr discrepancies;
+                     let level_num = (idx / 4) + 1 in
+                     let type_str = match idx mod 4 with
+                       | 0 -> "Ask Price"
+                       | 1 -> "Ask Size"
+                       | 2 -> "Bid Price"
+                       | 3 -> "Bid Size"
+                       | _ -> ""
+                     in
+                     Printf.fprintf out_ch "%Ld,%Ld,%d,%s,%Ld,%Ld\n" time_ns id level_num type_str expected actual
+                   end;
+                   let next_actual = match actual_list with _ :: tl -> tl | [] -> [] in
+                   compare_levels (idx + 1) next_actual
+               in
+               compare_levels 0 actual_levels;
+               verify_offset := !verify_offset + 336
+             end
+           end
+         in try_verify ()
+     | None -> ()
+    );
+
     if !count mod 100000 = 0 then Printf.printf "Processed %d messages\n%!" !count;
     
     offset := cur + 34;
     count := !count + 1
   done;
-  let csv_line = Market_book.to_lobster_csv !current_book 10 in
-  Printf.fprintf out_ch "%s\n" csv_line;
   close_out out_ch;
   
   Printf.printf "Successfully matched %d messages completely functionally! EOF reached.\n" !count;
   let total_orders = Market_book.OrderMap.cardinal !current_book.orders in
   Printf.printf "Final Open Orders in Book: %d\n" total_orders;
   
+  let final_levels = Market_book.get_top_n_levels !current_book 10 in
+  let snapshot_out = open_out "data/ocaml_test_book.csv" in
+  let str_levels = List.map Int64.to_string final_levels in
+  Printf.fprintf snapshot_out "%s\n" (String.concat "," str_levels);
+  close_out snapshot_out;
+
+  (match verify_fd with
+   | Some v_fd ->
+       Printf.printf "Verification completed. Found %d total discrepancies across %d verified snapshots.\n" !discrepancies !verified_count;
+       Unix.close v_fd
+   | None -> ());
   Unix.close fd
 
 let () =
-  if Array.length Sys.argv < 2 then
-    Printf.printf "Usage: %s <tvms_dense_bin>\n" Sys.argv.(0)
+  let argc = Array.length Sys.argv in
+  if argc < 2 then
+    Printf.printf "Usage: %s <tvms_dense_bin> [verification.bin]\n" Sys.argv.(0)
   else
-    process_file Sys.argv.(1)
+    let verify_opt = if argc >= 3 then Some Sys.argv.(2) else None in
+    process_file Sys.argv.(1) verify_opt

@@ -1,15 +1,17 @@
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, IntEnum
 
 
-class EventType(Enum):
+class EventType(IntEnum):
     UNKNOWN = 0
     SUBMIT_ORDER = 1
     CANCEL = 2
     DELETE = 3
+    EXECUTE_VISIBLE = 4
     EXECUTE_HIDDEN = 5
     CROSS_TRADE = 6
     TRADING_HALT = 7
+    SUBMIT_IOC = 8
 
 
 class MessageDirection(Enum):

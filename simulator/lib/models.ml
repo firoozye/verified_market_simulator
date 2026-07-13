@@ -13,6 +13,7 @@ type event_type =
   | ExecuteHidden
   | CrossTrade
   | TradingHalt
+  | SubmitIOC
 
 let event_type_of_int = function
   | 1 -> Submit
@@ -22,6 +23,7 @@ let event_type_of_int = function
   | 5 -> ExecuteHidden
   | 6 -> CrossTrade
   | 7 -> TradingHalt
+  | 8 -> SubmitIOC
   | _ -> Unknown
 
 let side_of_int = function
