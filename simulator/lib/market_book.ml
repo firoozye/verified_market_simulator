@@ -48,10 +48,13 @@ let rec match_order is_buy price aggressive_size orders map =
                     match OrderMap.find_opt oid ords with
                     | None -> go sz acc ords rest
                     | Some o ->
-                        if o.size <= sz then
+                        if oid = 815557141L then Printf.printf "DEBUG 815557141: match_order executing! agg_is_buy=%b agg_limit=%Ld level_price=%Ld agg_rem_sz=%Ld resting_sz=%Ld\n%!" is_buy price best_price sz o.size;
+                        if o.size <= sz then begin
+                          if oid = 815557141L then Printf.printf "DEBUG 815557141: match_order REMOVED fully\n%!";
                           go (Int64.sub sz o.size) acc (OrderMap.remove oid ords) rest
-                        else
+                        end else begin
                           go 0L ((oid, pos) :: acc) (OrderMap.add oid { o with size = Int64.sub o.size sz } ords) rest
+                        end
             in
             go rem_sz [] orders_map queue
           in
@@ -68,8 +71,10 @@ let process_new_order book msg =
   let (remaining_size, new_orders, new_target_map) = match_order is_buy msg.order.price msg.order.size book.orders target_map in
   
   let final_orders =
-    if remaining_size > 0L then OrderMap.add msg.order.id { msg.order with size = remaining_size } new_orders
-    else new_orders
+    if remaining_size > 0L then begin
+      if msg.order.id = 815557141L then Printf.printf "DEBUG 815557141: process_new_order added\n%!";
+      OrderMap.add msg.order.id { msg.order with size = remaining_size } new_orders
+    end else new_orders
   in
   
   if is_buy then
@@ -117,14 +122,24 @@ let get_target_order_details book msg =
   match OrderMap.find_opt msg.order.id book.orders with
   | Some target_order ->
       let is_full_remove = (msg.event_type = Delete) || (msg.order.size >= target_order.size) in
+      if msg.order.size > target_order.size then
+        Printf.printf "WARNING: Cancel size (%Ld) > resting size (%Ld) for OrderID %Ld at Price %Ld\n%!"
+          msg.order.size target_order.size msg.order.id msg.order.price;
       (Some msg.order.id, min msg.order.size target_order.size, is_full_remove)
   | None ->
       let anon_id = Int64.neg msg.order.price in
       match OrderMap.find_opt anon_id book.orders with
       | Some target_order ->
           let is_full_remove = target_order.size <= msg.order.size in
+          if msg.order.size > target_order.size then
+            Printf.printf "WARNING: Cancel size (%Ld) > resting size (%Ld) for Anon Block ID %Ld at Price %Ld\n%!"
+              msg.order.size target_order.size anon_id msg.order.price;
           (Some anon_id, min msg.order.size target_order.size, is_full_remove)
-      | None -> (None, 0L, false)
+      | None ->
+          if msg.event_type = Cancel || msg.event_type = Delete then
+            Printf.printf "ERROR: Cannot find OrderID %Ld to cancel %Ld shares at Price %Ld\n%!"
+              msg.order.id msg.order.size msg.order.price;
+          (None, 0L, false)
 
 let reduce_liquidity book msg =
   let target_order_id_opt, remove_qty, is_full_remove =
@@ -141,6 +156,7 @@ let reduce_liquidity book msg =
       let total_visible_size = match visible_level_opt with Some l -> l.total_volume | None -> 0L in
       (book, { side = msg.direction; price = msg.order.price; delta = Int64.neg msg.order.size; start_queue_position = total_visible_size })
   | Some target_order_id ->
+      if target_order_id = 815557141L then Printf.printf "DEBUG 815557141: reduce_liquidity called with remove_qty=%Ld is_full=%b\n%!" remove_qty is_full_remove;
       let target_order = OrderMap.find target_order_id book.orders in
       let new_orders =
         if is_full_remove then OrderMap.remove target_order_id book.orders
@@ -164,6 +180,31 @@ let reduce_liquidity book msg =
           let (new_bids, delta, start_pos) = update_side book.bids in
           ({ orders = new_orders; bids = new_bids; asks = book.asks },
            { side = Buy; price = target_order.price; delta; start_queue_position = start_pos })
+
+let process_initial_order book msg =
+  if msg.order.id = 815557141L then Printf.printf "DEBUG 815557141: process_initial_order added\n%!";
+  let is_buy = msg.direction = Buy in
+  let final_orders = OrderMap.add msg.order.id msg.order book.orders in
+  if is_buy then
+    let new_bids =
+      let level =
+        match PriceMap.find_opt msg.order.price book.bids with
+        | Some l -> { total_volume = Int64.add l.total_volume msg.order.size; queue_rev = (msg.order.id, l.total_volume) :: l.queue_rev }
+        | None -> { total_volume = msg.order.size; queue_rev = [(msg.order.id, 0L)] }
+      in
+      PriceMap.add msg.order.price level book.bids
+    in
+    { orders = final_orders; bids = new_bids; asks = book.asks }
+  else
+    let new_asks =
+      let level =
+        match PriceMap.find_opt msg.order.price book.asks with
+        | Some l -> { total_volume = Int64.add l.total_volume msg.order.size; queue_rev = (msg.order.id, l.total_volume) :: l.queue_rev }
+        | None -> { total_volume = msg.order.size; queue_rev = [(msg.order.id, 0L)] }
+      in
+      PriceMap.add msg.order.price level book.asks
+    in
+    { orders = final_orders; bids = book.bids; asks = new_asks }
 
 let process_message book msg =
   let default_delta = { side = msg.direction; price = msg.order.price; delta = 0L; start_queue_position = 0L } in

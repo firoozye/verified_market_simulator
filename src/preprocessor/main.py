@@ -39,6 +39,7 @@ def main():
     with open(message_file, "r") as f:
         reader = csv.reader(f)
         for row in reader:
+            time_ns = parse_time(row[0])
             event_type = int(row[1])
             order_id = int(row[2])
             size = int(row[3])
@@ -54,47 +55,70 @@ def main():
                             "price": price,
                             "direction": direction,
                             "size": 0,
+                            "first_exec_time": float("inf"),
                         }
                     pre_existing_orders[order_id]["size"] += size
+                    if event_type == 4:
+                        pre_existing_orders[order_id]["first_exec_time"] = min(
+                            pre_existing_orders[order_id]["first_exec_time"], time_ns
+                        )
 
     print(f"Found {len(pre_existing_orders)} pre-existing orders.")
 
     print("Reconstructing Initial Snapshot...")
-    # Read first line of orderbook
-    with open(orderbook_file, "r") as f:
-        first_row = next(csv.reader(f))
+    snapshot_asks = {}
+    snapshot_bids = {}
 
-    # Parse LOBSTER L2 snapshot
-    snapshot_asks = {}  # price -> size
-    snapshot_bids = {}  # price -> size
+    if str(orderbook_file).lower() != "none":
+        # Extract initial snapshot
+        with open(orderbook_file, "r") as f:
+            reader = csv.reader(f)
+            try:
+                row = next(reader)
+            except StopIteration:
+                print("Orderbook file is empty!")
+                sys.exit(1)
 
-    for i in range(0, len(first_row), 4):
-        ask_p = int(first_row[i])
-        ask_s = int(first_row[i + 1])
-        bid_p = int(first_row[i + 2])
-        bid_s = int(first_row[i + 3])
-        if ask_p > 0 and ask_s > 0:
-            snapshot_asks[ask_p] = ask_s
-        if bid_p > 0 and bid_s > 0:
-            snapshot_bids[bid_p] = bid_s
+        # LOBSTER orderbook format: Ask Price 1, Ask Size 1, Bid Price 1, Bid Size 1, ...
+        for i in range(0, len(row), 4):
+            ap = int(row[i])
+            av = int(row[i + 1])
+            bp = int(row[i + 2])
+            bv = int(row[i + 3])
+
+            if ap > 0 and ap != 9999999999:  # Ignore dummy placeholder levels
+                snapshot_asks[ap] = snapshot_asks.get(ap, 0) + av
+            if bp > 0 and bp != -9999999999:
+                snapshot_bids[bp] = snapshot_bids.get(bp, 0) + bv
 
     asks = []
     bids = []
 
-    # Inject pre-existing orders
-    for order_id, info in pre_existing_orders.items():
-        price = info["price"]
-        direction = info["direction"]
-        size = info["size"]
+    # Filter out orders that never executed to prevent time-travel ghost orders
+    # If they never executed, they either safely belong to the anonymous block (if from 09:30)
+    # or they were submitted out-of-depth mid-day and shouldn't be in the initial book at all.
+    active_pre_existing = {
+        oid: info
+        for oid, info in pre_existing_orders.items()
+        if info["first_exec_time"] != float("inf")
+    }
 
-        if direction == -1:  # SELL / ASK
-            if price in snapshot_asks:
-                snapshot_asks[price] -= size
-            asks.append(Order(id=order_id, size=size, price=price))
-        else:  # BUY / BID
-            if price in snapshot_bids:
-                snapshot_bids[price] -= size
-            bids.append(Order(id=order_id, size=size, price=price))
+    # We also update the global dict so Pass 2 correctly maps un-executed mid-day cancels to synthetic IDs
+    pre_existing_orders = active_pre_existing
+
+    # Subtract pre-existing Event 4 orders from the snapshot to prevent double-counting,
+    # but DO NOT inject them into the initial book here. We will inject them just-in-time.
+    for order_id, info in pre_existing_orders.items():
+        if info["first_exec_time"] != float("inf"):
+            price = info["price"]
+            direction = info["direction"]
+            size = info["size"]
+            if direction == -1:  # SELL / ASK
+                if price in snapshot_asks:
+                    snapshot_asks[price] -= size
+            else:  # BUY / BID
+                if price in snapshot_bids:
+                    snapshot_bids[price] -= size
 
     # Add remaining anonymous blocks
     SYNTHETIC_ID_BASE = 1_000_000_000_000
@@ -119,6 +143,8 @@ def main():
             reader = csv.reader(f)
             for row in reader:
                 time_ns = parse_time(row[0])
+                if time_ns >= 57600_000_000_000:
+                    break
                 event_type_raw = int(row[1])
                 order_id = int(row[2])
                 size = int(row[3])
@@ -159,9 +185,17 @@ def main():
                         time=time_ns,
                     )
                 elif event_type_raw == 4:
+                    if order_id not in known_ids:
+                        # Dynamically inject the out-of-depth resting order just before it gets executed
+                        yield Message(
+                            event_type=EventType.SUBMIT_ORDER,
+                            order=Order(id=order_id, size=size, price=price),
+                            direction=direction,
+                            time=time_ns,
+                        )
+
                     # EXECUTE_VISIBLE -> Aggressive SUBMIT_ORDER
-                    # We flip the direction! If resting was SELL(-1), aggressive is
-                    # BUY(1)
+                    # We flip the direction! If resting was SELL(-1), aggressive is BUY(1)
                     aggressive_direction = (
                         MessageDirection.BUY
                         if direction == MessageDirection.SELL

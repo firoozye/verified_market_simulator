@@ -92,15 +92,13 @@ let process_file path =
     let (next_book, _) = Market_book.process_message !current_book msg in
     current_book := next_book;
     
-    if !count = 1000000 then begin
-      let csv_line = Market_book.to_lobster_csv !current_book 10 in
-      Printf.fprintf out_ch "%s\n" csv_line
-    end;
     if !count mod 100000 = 0 then Printf.printf "Processed %d messages\n%!" !count;
     
     offset := cur + 34;
     count := !count + 1
   done;
+  let csv_line = Market_book.to_lobster_csv !current_book 10 in
+  Printf.fprintf out_ch "%s\n" csv_line;
   close_out out_ch;
   
   Printf.printf "Successfully matched %d messages completely functionally! EOF reached.\n" !count;

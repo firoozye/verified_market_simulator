@@ -3,15 +3,25 @@ import sys
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         print(
-            "Usage: python compare_snapshot.py "
-            "<lobster_message_file> <lobster_orderbook_file>"
+            "Usage: python compare_snapshots.py "
+            "<message_file> <orderbook_file> [verification_message_file]"
         )
         sys.exit(1)
 
     message_file = sys.argv[1]
     orderbook_file = sys.argv[2]
+    verif_message_file = sys.argv[3] if len(sys.argv) == 4 else message_file
+
+    # Determine if we need an initial orderbook
+    with open(message_file, "r") as f:
+        first_time = float(next(f).split(",")[0])
+
+    preprocessor_orderbook = orderbook_file
+    if first_time < 34200.0:  # Before 9:30 AM
+        print("Detected pre-market start time. Initializing with empty orderbook.")
+        preprocessor_orderbook = "none"
 
     print(f"--- Running Preprocessor on {message_file} ---")
     try:
@@ -25,7 +35,7 @@ def main():
                 "python",
                 "src/preprocessor/main.py",
                 message_file,
-                orderbook_file,
+                preprocessor_orderbook,
                 "data/output_dense.bin",
             ],
             check=True,
@@ -52,6 +62,10 @@ def main():
         print("OCaml simulator failed to run.")
         sys.exit(1)
 
+    if orderbook_file.lower() == "none":
+        print("No orderbook file provided. Skipping comparison.")
+        sys.exit(0)
+
     print("--- Extracting Snapshots ---")
     # Read the final snapshot from OCaml
     try:
@@ -64,8 +78,18 @@ def main():
 
     # Read the final snapshot from Lobster
     try:
-        # We know OCaml dumps at exactly message 1,000,000
-        target_line = 1000000
+        target_line = None
+        # Use verification message file to find the line index since orderbook has no timestamps
+        with open(verif_message_file, "r") as f:
+            for i, line in enumerate(f):
+                time_s = float(line.split(",")[0])
+                if time_s >= 57600.0:
+                    target_line = i
+                    break
+
+        if target_line is None:
+            target_line = sum(1 for line in open(verif_message_file))
+
         with open(orderbook_file, "r") as f:
             for i, line in enumerate(f):
                 if i + 1 == target_line:
