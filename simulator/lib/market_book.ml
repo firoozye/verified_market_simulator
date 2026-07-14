@@ -41,7 +41,14 @@ let rec match_order is_buy price aggressive_size orders map =
           let match_against_level rem_sz queue_rev orders_map =
             let queue = List.rev queue_rev in
             let rec go sz acc ords lst =
-              if sz = 0L then (0L, List.rev_append lst acc, ords)
+              if sz = 0L then
+                let total_matched = Int64.sub rem_sz sz in
+                let acc_fixed = match acc with
+                  | [] -> []
+                  | (oid, _) :: _ -> [(oid, 0L)]
+                in
+                let lst_fixed = List.map (fun (oid, p) -> (oid, Int64.sub p total_matched)) lst in
+                (0L, List.rev_append lst_fixed acc_fixed, ords)
               else match lst with
               | [] -> (sz, acc, ords)
               | (oid, pos) :: rest ->
@@ -73,6 +80,11 @@ let process_new_order book msg is_ioc =
       OrderMap.add msg.order.id { msg.order with size = remaining_size } new_orders
     end else new_orders
   in
+
+  if remaining_size > 0L && is_ioc then begin
+    Printf.printf "DEBUG IOC NOT FULLY CONSUMED: OrderID %Ld expected to match %Ld but %Ld shares were thrown away at Price %Ld\n%!"
+      msg.order.id msg.order.size remaining_size msg.order.price
+  end;
   
   if is_buy then
     let new_bids =
@@ -145,13 +157,44 @@ let reduce_liquidity book msg =
   in
   match target_order_id_opt with
   | None ->
-      let visible_level_opt =
-        match msg.direction with
-        | Sell -> PriceMap.find_opt msg.order.price book.asks
-        | Buy -> PriceMap.find_opt msg.order.price book.bids
-      in
+      let target_map = match msg.direction with Sell -> book.asks | Buy -> book.bids in
+      let visible_level_opt = PriceMap.find_opt msg.order.price target_map in
       let total_visible_size = match visible_level_opt with Some l -> l.total_volume | None -> 0L in
-      (book, { side = msg.direction; price = msg.order.price; delta = Int64.neg msg.order.size; start_queue_position = total_visible_size })
+      if total_visible_size > 0L && (msg.event_type = Cancel || msg.event_type = Delete) then
+        match visible_level_opt with
+        | None -> failwith "impossible"
+        | Some level ->
+            let queue = List.rev level.queue_rev in
+            let rec go sz acc ords lst =
+              if sz = 0L then
+                let total_matched = Int64.sub msg.order.size sz in
+                let acc_fixed = match acc with [] -> [] | (oid, _) :: _ -> [(oid, 0L)] in
+                let lst_fixed = List.map (fun (oid, p) -> (oid, Int64.sub p total_matched)) lst in
+                (0L, List.rev_append lst_fixed acc_fixed, ords)
+              else match lst with
+              | [] -> (sz, acc, ords)
+              | (oid, pos) :: rest ->
+                  match OrderMap.find_opt oid ords with
+                  | None -> go sz acc ords rest
+                  | Some o ->
+                      if o.size <= sz then
+                        go (Int64.sub sz o.size) acc (OrderMap.remove oid ords) rest
+                      else
+                        go 0L ((oid, pos) :: acc) (OrderMap.add oid { o with size = Int64.sub o.size sz } ords) rest
+            in
+            let (rem_sz, new_queue_rev, new_orders) = go msg.order.size [] book.orders queue in
+            let removed_size = Int64.sub msg.order.size rem_sz in
+            let new_map =
+              if new_queue_rev = [] then PriceMap.remove msg.order.price target_map
+              else PriceMap.add msg.order.price { queue_rev = new_queue_rev; total_volume = Int64.sub level.total_volume removed_size } target_map
+            in
+            let new_book = match msg.direction with
+              | Sell -> { book with orders = new_orders; asks = new_map }
+              | Buy -> { book with orders = new_orders; bids = new_map }
+            in
+            (new_book, { side = msg.direction; price = msg.order.price; delta = Int64.neg removed_size; start_queue_position = 0L })
+      else
+        (book, { side = msg.direction; price = msg.order.price; delta = 0L; start_queue_position = total_visible_size })
   | Some target_order_id ->
       let target_order = OrderMap.find target_order_id book.orders in
       let new_orders =
@@ -213,16 +256,17 @@ let process_message book msg =
   | _ -> (book, default_delta)
 
 let get_top_n_levels book n =
-  let asks = PriceMap.bindings book.asks in
-  let bids = PriceMap.bindings book.bids in
-  let rec take_n acc lst n =
-    if n = 0 then List.rev acc
-    else match lst with
-    | [] -> List.rev acc
-    | hd :: tl -> take_n (hd :: acc) tl (n - 1)
+  let take_n seq n =
+    let rec aux seq n acc =
+      if n = 0 then List.rev acc
+      else match seq () with
+      | Seq.Nil -> List.rev acc
+      | Seq.Cons (x, next) -> aux next (n - 1) (x :: acc)
+    in
+    aux seq n []
   in
-  let best_asks = take_n [] asks n in
-  let best_bids = take_n [] (List.rev bids) n in
+  let best_asks = take_n (PriceMap.to_seq book.asks) n in
+  let best_bids = take_n (PriceMap.to_rev_seq book.bids) n in
   let rec combine asks bids acc =
     match asks, bids with
     | [], [] -> List.rev acc

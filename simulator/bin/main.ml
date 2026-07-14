@@ -54,7 +54,7 @@ let process_file path verify_path_opt =
       let sz = read_uint64_le buf (offset + 8) in
       let price = read_int64_le buf (offset + 16) in
       let msg = { event_type = Submit; direction = dir; time_ns = 0L; order = { id; size = sz; price } } in
-      let (new_acc, _) = Market_book.process_message acc msg in
+      let new_acc = Market_book.process_initial_order acc msg in
       read_initial_orders new_acc (count - 1) dir (offset + 24)
   in
   
