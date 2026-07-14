@@ -2,13 +2,15 @@ import csv
 import struct
 import sys
 from pathlib import Path
+
 from src.preprocessor.main import parse_time
 
 
 def main():
     if len(sys.argv) != 4:
         print(
-            "Usage: python -m src.preprocessor.build_verifier <message_10.csv> <orderbook_10.csv> <verification.bin>"
+            "Usage: python -m src.preprocessor.build_verifier "
+            "<message_10.csv> <orderbook_10.csv> <verification.bin>"
         )
         sys.exit(1)
 

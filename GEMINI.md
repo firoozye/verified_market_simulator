@@ -23,13 +23,15 @@ LOBSTER datastreams are highly lossy (especially around iceberg order replenishm
 To bridge the gap between Python and OCaml with maximum performance, we use a custom binary format (`src/binary_format/`). The preprocessor writes to it, and OCaml reads from it sequentially.
 
 ### 3. The Simulator Engine (OCaml)
-The pure functional matching engine.
-- **Location:** `simulator/lib/market_book.ml` (Core Logic), `simulator/bin/main.ml` (Entrypoint).
+The pure functional matching engine and backtesting orchestrator.
+- **Location:** `simulator/lib/market_book.ml` (Core Logic), `simulator/lib/algo_book.ml` (Algorithm State), `simulator/lib/execution_book.ml` (Simulation Coordinator), `simulator/bin/main.ml` (Entrypoint).
 - **Responsibilities:**
   - Reads `data/output.bin`.
-  - Maintains the limit order book state functionally (`OrderMap` and `PriceMap` AVL trees).
-  - Processes events recursively without mutable state (`match_order`, `reduce_liquidity`).
-- **How to run:** `nix develop -c dune exec simulator`
+  - Maintains the historical limit order book state functionally (`OrderMap` and `PriceMap` AVL trees).
+  - Coordinates algorithm orders alongside historical events, accurately applying passive ghost fills and tracking algorithm PnL/Position.
+  - Pauses execution and syncs JSON market state + fills to an external strategy process over `stdio`.
+- **How to run:** `nix develop -c dune exec simulator/bin/main.ml`
+- **How to run with a Strategy:** `nix develop -c dune exec simulator/bin/main.ml -- data/output.bin -strategy "python3 scripts/json_mean_reversion_strategy.py"`
 
 ### 4. Formal Verification (In Progress)
 We are using `rocq-of-ocaml` (formerly `coq-of-ocaml`) to translate our pure `market_book.ml` into Rocq (Coq) to prove exchange invariants (Non-Crossing, Conservation of Liquidity, Price-Time Priority). We will use a Refinement Proof strategy (Abstract List Spec vs. AVL Tree Implementation) to simplify the proofs.
@@ -50,4 +52,4 @@ To ensure our pure functional matching engine perfectly tracks reality, we expor
 - **Nix:** We use `flake.nix` to maintain deterministic tooling. We rely on Nix strictly, completely avoiding local `opam` state mutation!
 
 ## How to use this file
-This `.gemini.md` file exists purely to help new instances of an AI agent get up to speed quickly without needing to grep through everything. Please update it with new architectural decisions, ongoing task contexts, or learned preferences if you make significant changes to the project structure!
+This `GEMINI.md` file exists purely to help new instances of an AI agent get up to speed quickly without needing to grep through everything. Please update it with new architectural decisions, ongoing task contexts, or learned preferences if you make significant changes to the project structure!

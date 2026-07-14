@@ -79,7 +79,8 @@ def main():
                 print("Orderbook file is empty!")
                 sys.exit(1)
 
-        # LOBSTER orderbook format: Ask Price 1, Ask Size 1, Bid Price 1, Bid Size 1, ...
+        # LOBSTER orderbook format: Ask Price 1, Ask Size 1, Bid Price 1,
+        # Bid Size 1, ...
         for i in range(0, len(row), 4):
             ap = int(row[i])
             av = int(row[i + 1])
@@ -95,19 +96,22 @@ def main():
     bids = []
 
     # Filter out orders that never executed to prevent time-travel ghost orders
-    # If they never executed, they either safely belong to the anonymous block (if from 09:30)
-    # or they were submitted out-of-depth mid-day and shouldn't be in the initial book at all.
+    # If they never executed, they either safely belong to the anonymous
+    # block (if from 09:30) or they were submitted out-of-depth mid-day and
+    # shouldn't be in the initial book at all.
     active_pre_existing = {
         oid: info
         for oid, info in pre_existing_orders.items()
         if info["first_exec_time"] != float("inf")
     }
 
-    # We also update the global dict so Pass 2 correctly maps un-executed mid-day cancels to synthetic IDs
+    # We also update the global dict so Pass 2 correctly maps un-executed
+    # mid-day cancels to synthetic IDs
     pre_existing_orders = active_pre_existing
 
     # Subtract pre-existing Event 4 orders from the snapshot to prevent double-counting,
-    # but DO NOT inject them into the initial book here. We will inject them just-in-time.
+    # but DO NOT inject them into the initial book here. We will inject them
+    # just-in-time.
     for order_id, info in pre_existing_orders.items():
         if info["first_exec_time"] != float("inf"):
             price = info["price"]
@@ -186,7 +190,8 @@ def main():
                     )
                 elif event_type_raw == 4:
                     if order_id not in known_ids:
-                        # Dynamically inject the out-of-depth resting order just before it gets executed
+                        # Dynamically inject the out-of-depth resting order just
+                        # before it gets executed
                         yield Message(
                             event_type=EventType.SUBMIT_ORDER,
                             order=Order(id=order_id, size=size, price=price),
@@ -195,7 +200,8 @@ def main():
                         )
 
                     # EXECUTE_VISIBLE -> Aggressive SUBMIT_ORDER
-                    # We flip the direction! If resting was SELL(-1), aggressive is BUY(1)
+                    # We flip the direction! If resting was SELL(-1),
+                    # aggressive is BUY(1)
                     aggressive_direction = (
                         MessageDirection.BUY
                         if direction == MessageDirection.SELL

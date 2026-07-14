@@ -82,8 +82,8 @@ let process_new_order book msg is_ioc =
   in
 
   if remaining_size > 0L && is_ioc then begin
-    Printf.printf "DEBUG IOC NOT FULLY CONSUMED: OrderID %Ld expected to match %Ld but %Ld shares were thrown away at Price %Ld\n%!"
-      msg.order.id msg.order.size remaining_size msg.order.price
+    (* Printf.printf "DEBUG IOC NOT FULLY CONSUMED: OrderID %Ld expected to match %Ld but %Ld shares were thrown away at Price %Ld\n%!"
+      msg.order.id msg.order.size remaining_size msg.order.price; *)
   end;
   
   if is_buy then
@@ -131,23 +131,14 @@ let get_target_order_details book msg =
   match OrderMap.find_opt msg.order.id book.orders with
   | Some target_order ->
       let is_full_remove = (msg.event_type = Delete) || (msg.order.size >= target_order.size) in
-      if msg.order.size > target_order.size then
-        Printf.printf "WARNING: Cancel size (%Ld) > resting size (%Ld) for OrderID %Ld at Price %Ld\n%!"
-          msg.order.size target_order.size msg.order.id msg.order.price;
       (Some msg.order.id, min msg.order.size target_order.size, is_full_remove)
   | None ->
       let anon_id = Int64.neg msg.order.price in
       match OrderMap.find_opt anon_id book.orders with
       | Some target_order ->
           let is_full_remove = target_order.size <= msg.order.size in
-          if msg.order.size > target_order.size then
-            Printf.printf "WARNING: Cancel size (%Ld) > resting size (%Ld) for Anon Block ID %Ld at Price %Ld\n%!"
-              msg.order.size target_order.size anon_id msg.order.price;
           (Some anon_id, min msg.order.size target_order.size, is_full_remove)
       | None ->
-          if msg.event_type = Cancel || msg.event_type = Delete then
-            Printf.printf "ERROR: Cannot find OrderID %Ld to cancel %Ld shares at Price %Ld\n%!"
-              msg.order.id msg.order.size msg.order.price;
           (None, 0L, false)
 
 let reduce_liquidity book msg =
@@ -221,7 +212,7 @@ let reduce_liquidity book msg =
            { side = Buy; price = target_order.price; delta; start_queue_position = start_pos })
 
 let process_initial_order book msg =
-  if msg.order.id = 815557141L then Printf.printf "DEBUG 815557141: process_initial_order added\n%!";
+  (* if msg.order.id = 815557141L then Printf.printf "DEBUG 815557141: process_initial_order added\n%!"; *)
   let is_buy = msg.direction = Buy in
   let final_orders = OrderMap.add msg.order.id msg.order book.orders in
   if is_buy then

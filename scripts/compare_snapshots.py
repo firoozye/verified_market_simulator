@@ -79,7 +79,8 @@ def main():
     # Read the final snapshot from Lobster
     try:
         target_line = None
-        # Use verification message file to find the line index since orderbook has no timestamps
+        # Use verification message file to find the line index
+        # since orderbook has no timestamps
         with open(verif_message_file, "r") as f:
             for i, line in enumerate(f):
                 time_s = float(line.split(",")[0])

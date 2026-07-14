@@ -66,6 +66,8 @@
             opam
             ocamlformat
             ocamlPackages.ocaml-lsp
+            ocamlPackages.findlib
+            ocamlPackages.yojson
             coq
             pkg-config
           ];

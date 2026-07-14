@@ -26,7 +26,7 @@ let read_int8 buf offset =
 open Simulator_lib.Models
 open Simulator_lib
 
-let process_file path verify_path_opt =
+let process_file path verify_path_opt strategy_cmd_opt =
   Printf.printf "Memory mapping file: %s\n" path;
   let fd = Unix.openfile path [Unix.O_RDONLY] 0 in
   let stats = Unix.fstat fd in
@@ -89,8 +89,19 @@ let process_file path verify_path_opt =
 
   Printf.printf "Streaming messages into pure functional matching engine...\n";
   let count = ref 0 in
-  let current_book = ref book_with_bids in
+  let current_eb = ref { Execution_book.empty with market_book = book_with_bids } in
   
+  let strategy_ch_in, strategy_ch_out = match strategy_cmd_opt with
+    | None -> (None, None)
+    | Some cmd ->
+        Printf.printf "Launching strategy: %s\n" cmd;
+        let (ic, oc) = Unix.open_process cmd in
+        (Some ic, Some oc)
+  in
+  let current_fills = ref [] in
+  let next_wakeup_time = ref 0L in
+  let wakeup_interval = 1_000_000_000L (* 1 second interval *) in
+
   while !offset + 34 <= size do
     let cur = !offset in
     let ev_type_int = read_uint8 buf cur in
@@ -107,8 +118,34 @@ let process_file path verify_path_opt =
       order = { id; size = sz; price }
     } in
     
-    let (next_book, _) = Market_book.process_message !current_book msg in
-    current_book := next_book;
+    if !next_wakeup_time = 0L then next_wakeup_time := time_ns;
+
+    if time_ns >= !next_wakeup_time then begin
+       (match strategy_ch_in, strategy_ch_out with
+        | Some ic, Some oc ->
+            let state_json = Io.serialize_market_state !current_eb time_ns (List.rev !current_fills) in
+            output_string oc (state_json ^ "\n");
+            flush oc;
+            current_fills := [];
+            (try
+               let response_line = input_line ic in
+               if String.length (String.trim response_line) > 0 then begin
+                 let actions = Io.parse_actions_json_line response_line in
+                 List.iter (fun action ->
+                   let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
+                   current_eb := new_eb;
+                   current_fills := List.rev_append algo_fills !current_fills
+                 ) actions
+               end
+             with End_of_file -> ());
+        | _ -> ());
+       next_wakeup_time := Int64.add !next_wakeup_time wakeup_interval;
+       if !next_wakeup_time <= time_ns then next_wakeup_time := Int64.add time_ns wakeup_interval
+    end;
+
+    let (next_eb, market_fills) = Execution_book.process_new_market_message !current_eb msg in
+    current_eb := next_eb;
+    current_fills := List.rev_append market_fills !current_fills;
     
     (* Verification Logic *)
     (match verify_buf with
@@ -124,7 +161,7 @@ let process_file path verify_path_opt =
              end else if target_time = time_ns && id = target_id then begin
                (* We hit a verification point! *)
                incr verified_count;
-               let actual_levels = Market_book.get_top_n_levels !current_book 10 in
+               let actual_levels = Market_book.get_top_n_levels !current_eb.market_book 10 in
                let rec compare_levels idx actual_list =
                  if idx >= 40 then ()
                  else
@@ -166,10 +203,17 @@ let process_file path verify_path_opt =
   close_out out_ch;
   
   Printf.printf "Successfully matched %d messages completely functionally! EOF reached.\n" !count;
-  let total_orders = Market_book.OrderMap.cardinal !current_book.orders in
-  Printf.printf "Final Open Orders in Book: %d\n" total_orders;
+  let total_orders = Market_book.OrderMap.cardinal !current_eb.market_book.orders in
+  Printf.printf "Final Open Orders in Market Book: %d\n" total_orders;
   
-  let final_levels = Market_book.get_top_n_levels !current_book 10 in
+  let pnl = !current_eb.algo_book.pnl in
+  let pos = !current_eb.algo_book.position in
+  Printf.printf "=== Strategy Performance ===\n";
+  Printf.printf "Final Realized PnL: %.2f USD\n" (Int64.to_float pnl /. 10000.0);
+  Printf.printf "Final Position: %Ld shares\n" pos;
+  Printf.printf "============================\n";
+  
+  let final_levels = Market_book.get_top_n_levels !current_eb.market_book 10 in
   let snapshot_out = open_out "data/ocaml_test_book.csv" in
   let str_levels = List.map Int64.to_string final_levels in
   Printf.fprintf snapshot_out "%s\n" (String.concat "," str_levels);
@@ -185,7 +229,19 @@ let process_file path verify_path_opt =
 let () =
   let argc = Array.length Sys.argv in
   if argc < 2 then
-    Printf.printf "Usage: %s <tvms_dense_bin> [verification.bin]\n" Sys.argv.(0)
+    Printf.printf "Usage: %s <tvms_dense_bin> [-verify <verification.bin>] [-strategy <cmd>]\n" Sys.argv.(0)
   else
-    let verify_opt = if argc >= 3 then Some Sys.argv.(2) else None in
-    process_file Sys.argv.(1) verify_opt
+    let verify_opt = ref None in
+    let strategy_opt = ref None in
+    let i = ref 2 in
+    while !i < argc do
+      if Sys.argv.(!i) = "-verify" && !i + 1 < argc then begin
+        verify_opt := Some Sys.argv.(!i + 1);
+        i := !i + 2
+      end else if Sys.argv.(!i) = "-strategy" && !i + 1 < argc then begin
+        strategy_opt := Some Sys.argv.(!i + 1);
+        i := !i + 2
+      end else
+        i := !i + 1
+    done;
+    process_file Sys.argv.(1) !verify_opt !strategy_opt
