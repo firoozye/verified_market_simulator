@@ -1,0 +1,6 @@
+(lang dune 3.0)
+(name simulator)
+(package
+ (name simulator)
+ (allow_empty)
+ (depends yojson))

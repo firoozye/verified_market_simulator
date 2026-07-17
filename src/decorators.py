@@ -5,6 +5,7 @@ def invariant(description: str):
     def decorator(func):
         func.__invariant_description__ = description
         return func
+
     return decorator
 
 

@@ -8,5 +8,9 @@
       // This tells Ruff to apply other safe linting fixes (like removing unused imports)
       "source.fixAll.ruff": "explicit"
     }
+  },
+  "python-envs.defaultEnvManager": "ms-python.python:system",
+  "ocaml.sandbox": {
+    "kind": "global"
   }
 }

@@ -49,14 +49,27 @@
       {
         devShells.default = pkgs.mkShell {
           buildInputs = with pkgs; [
-            (python314.withPackages (ps: with ps; [
-              flatbuffers
-            ]))
+            (python314.withPackages (
+              ps: with ps; [
+                sortedcontainers
+                flatbuffers
+                pytest
+              ]
+            ))
             ruff
             basedpyright
             pre-commit
             flatbuffers
             generate-schemas
+            ocaml
+            dune_3
+            opam
+            ocamlformat
+            ocamlPackages.ocaml-lsp
+            ocamlPackages.findlib
+            ocamlPackages.yojson
+            coq
+            pkg-config
           ];
 
           shellHook = ''

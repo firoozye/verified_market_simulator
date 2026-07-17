@@ -11,8 +11,8 @@ from src.models.models import Message
 from src.streamer import Streamer
 
 
-def order_serialiser(order: Order) -> FOrder:
-    return FOrder(order.size, order.price)
+def order_serialiser(order: Order, default_id: int = 0) -> FOrder:
+    return FOrder(id=default_id, size=order.size, price=order.price)
 
 
 def message_serialiser(message: Message) -> FMessage | None:
@@ -26,9 +26,8 @@ def message_serialiser(message: Message) -> FMessage | None:
         )
         return FMessage(
             event_type=FEventType(message.event_type.value),
-            order=order_serialiser(message.order),
+            order=order_serialiser(message.order, default_id=max(0, message.order_id)),
             direction=MessageDirection(message.direction.value),
-            order_id=max(0, message.order_id),
             time=time_ns,
         )
     return None

@@ -1,0 +1,247 @@
+let scratch_buf = Bytes.create 8
+
+let read_int64_le buf offset =
+  for i = 0 to 7 do
+    Bytes.set scratch_buf i buf.{offset + i}
+  done;
+  Bytes.get_int64_le scratch_buf 0
+
+let read_uint64_le buf offset =
+  (* In OCaml, int64 is signed, but it will hold the 64 bits perfectly *)
+  read_int64_le buf offset
+
+let read_uint32_le buf offset =
+  for i = 0 to 3 do
+    Bytes.set scratch_buf i buf.{offset + i}
+  done;
+  Bytes.get_int32_le scratch_buf 0 |> Int32.to_int
+
+let read_uint8 buf offset =
+  Char.code buf.{offset}
+
+let read_int8 buf offset =
+  let b = Char.code buf.{offset} in
+  if b > 127 then b - 256 else b
+
+open Simulator_lib.Models
+open Simulator_lib
+
+let process_file path verify_path_opt strategy_cmd_opt =
+  Printf.printf "Memory mapping file: %s\n" path;
+  let fd = Unix.openfile path [Unix.O_RDONLY] 0 in
+  let stats = Unix.fstat fd in
+  let size = stats.Unix.st_size in
+  let mapping = Unix.map_file fd Bigarray.char Bigarray.c_layout false [|size|] in
+  let buf = Bigarray.array1_of_genarray mapping in
+  
+  let magic = String.init 4 (fun i -> buf.{i}) in
+  if magic <> "TVMS" then failwith "Invalid magic bytes";
+  
+  let version = read_uint8 buf 4 in
+  let epoch = read_uint64_le buf 5 in
+  Printf.printf "Header OK! Version: %d, Midnight Epoch: %Ld\n" version epoch;
+  
+  let offset = ref 13 in
+  
+  let num_asks = read_uint32_le buf !offset in
+  offset := !offset + 4;
+  Printf.printf "Initial Asks: %d\n" num_asks;
+  
+  let rec read_initial_orders acc count dir offset =
+    if count = 0 then (acc, offset)
+    else
+      let id = read_uint64_le buf offset in
+      let sz = read_uint64_le buf (offset + 8) in
+      let price = read_int64_le buf (offset + 16) in
+      let msg = { event_type = Submit; direction = dir; time_ns = 0L; order = { id; size = sz; price } } in
+      let new_acc = Market_book.process_initial_order acc msg in
+      read_initial_orders new_acc (count - 1) dir (offset + 24)
+  in
+  
+  let (book_with_asks, new_offset) = read_initial_orders Market_book.empty num_asks Sell !offset in
+  offset := new_offset;
+  
+  let num_bids = read_uint32_le buf !offset in
+  offset := !offset + 4;
+  Printf.printf "Initial Bids: %d\n" num_bids;
+  
+  let (book_with_bids, new_offset) = read_initial_orders book_with_asks num_bids Buy !offset in
+  offset := new_offset;
+  
+  (* Setup Verification Track *)
+  let verify_fd, verify_buf, verify_size, verify_offset =
+    match verify_path_opt with
+    | None -> (None, None, 0, ref 0)
+    | Some vp ->
+        Printf.printf "Memory mapping verification file: %s\n" vp;
+        let v_fd = Unix.openfile vp [Unix.O_RDONLY] 0 in
+        let v_stats = Unix.fstat v_fd in
+        let v_size = v_stats.Unix.st_size in
+        let v_mapping = Unix.map_file v_fd Bigarray.char Bigarray.c_layout false [|v_size|] in
+        let v_buf = Bigarray.array1_of_genarray v_mapping in
+        (Some v_fd, Some v_buf, v_size, ref 0)
+  in
+
+  let discrepancies = ref 0 in
+  let verified_count = ref 0 in
+  let out_ch = open_out "data/drift_report.csv" in
+  Printf.fprintf out_ch "Time_ns,OrderID,Level,Type,Expected_Price,Expected_Size,Actual_Price,Actual_Size\n";
+
+  Printf.printf "Streaming messages into pure functional matching engine...\n";
+  let count = ref 0 in
+  let current_eb = ref { Execution_book.empty with market_book = book_with_bids } in
+  
+  let strategy_ch_in, strategy_ch_out = match strategy_cmd_opt with
+    | None -> (None, None)
+    | Some cmd ->
+        Printf.printf "Launching strategy: %s\n" cmd;
+        let (ic, oc) = Unix.open_process cmd in
+        (Some ic, Some oc)
+  in
+  let current_fills = ref [] in
+  let next_wakeup_time = ref 0L in
+  let wakeup_interval = 1_000_000_000L (* 1 second interval *) in
+
+  while !offset + 34 <= size do
+    let cur = !offset in
+    let ev_type_int = read_uint8 buf cur in
+    let dir_int = read_int8 buf (cur + 1) in
+    let time_ns = read_uint64_le buf (cur + 2) in
+    let id = read_uint64_le buf (cur + 10) in
+    let sz = read_uint64_le buf (cur + 18) in
+    let price = read_int64_le buf (cur + 26) in
+    
+    let msg = {
+      event_type = event_type_of_int ev_type_int;
+      direction = side_of_int dir_int;
+      time_ns;
+      order = { id; size = sz; price }
+    } in
+    
+    if !next_wakeup_time = 0L then next_wakeup_time := time_ns;
+
+    if time_ns >= !next_wakeup_time then begin
+       (match strategy_ch_in, strategy_ch_out with
+        | Some ic, Some oc ->
+            let state_json = Io.serialize_market_state !current_eb time_ns (List.rev !current_fills) in
+            output_string oc (state_json ^ "\n");
+            flush oc;
+            current_fills := [];
+            (try
+               let response_line = input_line ic in
+               if String.length (String.trim response_line) > 0 then begin
+                 let actions = Io.parse_actions_json_line response_line in
+                 List.iter (fun action ->
+                   let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
+                   current_eb := new_eb;
+                   current_fills := List.rev_append algo_fills !current_fills
+                 ) actions
+               end
+             with End_of_file -> ());
+        | _ -> ());
+       next_wakeup_time := Int64.add !next_wakeup_time wakeup_interval;
+       if !next_wakeup_time <= time_ns then next_wakeup_time := Int64.add time_ns wakeup_interval
+    end;
+
+    let (next_eb, market_fills) = Execution_book.process_new_market_message !current_eb msg in
+    current_eb := next_eb;
+    current_fills := List.rev_append market_fills !current_fills;
+    
+    (* Verification Logic *)
+    (match verify_buf with
+     | Some v_buf ->
+         let rec try_verify () =
+           if !verify_offset + 336 <= verify_size then begin
+             let target_time = read_int64_le v_buf !verify_offset in
+             let target_id = read_int64_le v_buf (!verify_offset + 8) in
+             if target_time < time_ns then begin
+               (* Verification track fell behind (e.g. skipped event like Event 5 or cross trade) *)
+               verify_offset := !verify_offset + 336;
+               try_verify ()
+             end else if target_time = time_ns && id = target_id then begin
+               (* We hit a verification point! *)
+               incr verified_count;
+               let actual_levels = Market_book.get_top_n_levels !current_eb.market_book 10 in
+               let rec compare_levels idx actual_list =
+                 if idx >= 40 then ()
+                 else
+                   let expected = read_int64_le v_buf (!verify_offset + 16 + (idx * 8)) in
+                   let actual = match actual_list with hd :: _ -> hd | [] -> 0L in
+                   let is_match =
+                     expected = actual ||
+                     (expected = 9999999999L && actual = 0L) ||
+                     (expected = -9999999999L && actual = 0L)
+                   in
+                   if not is_match then begin
+                     incr discrepancies;
+                     let level_num = (idx / 4) + 1 in
+                     let type_str = match idx mod 4 with
+                       | 0 -> "Ask Price"
+                       | 1 -> "Ask Size"
+                       | 2 -> "Bid Price"
+                       | 3 -> "Bid Size"
+                       | _ -> ""
+                     in
+                     Printf.fprintf out_ch "%Ld,%Ld,%d,%s,%Ld,%Ld\n" time_ns id level_num type_str expected actual
+                   end;
+                   let next_actual = match actual_list with _ :: tl -> tl | [] -> [] in
+                   compare_levels (idx + 1) next_actual
+               in
+               compare_levels 0 actual_levels;
+               verify_offset := !verify_offset + 336
+             end
+           end
+         in try_verify ()
+     | None -> ()
+    );
+
+    if !count mod 100000 = 0 then Printf.printf "Processed %d messages\n%!" !count;
+    
+    offset := cur + 34;
+    count := !count + 1
+  done;
+  close_out out_ch;
+  
+  Printf.printf "Successfully matched %d messages completely functionally! EOF reached.\n" !count;
+  let total_orders = Market_book.OrderMap.cardinal !current_eb.market_book.orders in
+  Printf.printf "Final Open Orders in Market Book: %d\n" total_orders;
+  
+  let pnl = !current_eb.algo_book.pnl in
+  let pos = !current_eb.algo_book.position in
+  Printf.printf "=== Strategy Performance ===\n";
+  Printf.printf "Final Realized PnL: %.2f USD\n" (Int64.to_float pnl /. 10000.0);
+  Printf.printf "Final Position: %Ld shares\n" pos;
+  Printf.printf "============================\n";
+  
+  let final_levels = Market_book.get_top_n_levels !current_eb.market_book 10 in
+  let snapshot_out = open_out "data/ocaml_test_book.csv" in
+  let str_levels = List.map Int64.to_string final_levels in
+  Printf.fprintf snapshot_out "%s\n" (String.concat "," str_levels);
+  close_out snapshot_out;
+
+  (match verify_fd with
+   | Some v_fd ->
+       Printf.printf "Verification completed. Found %d total discrepancies across %d verified snapshots.\n" !discrepancies !verified_count;
+       Unix.close v_fd
+   | None -> ());
+  Unix.close fd
+
+let () =
+  let argc = Array.length Sys.argv in
+  if argc < 2 then
+    Printf.printf "Usage: %s <tvms_dense_bin> [-verify <verification.bin>] [-strategy <cmd>]\n" Sys.argv.(0)
+  else
+    let verify_opt = ref None in
+    let strategy_opt = ref None in
+    let i = ref 2 in
+    while !i < argc do
+      if Sys.argv.(!i) = "-verify" && !i + 1 < argc then begin
+        verify_opt := Some Sys.argv.(!i + 1);
+        i := !i + 2
+      end else if Sys.argv.(!i) = "-strategy" && !i + 1 < argc then begin
+        strategy_opt := Some Sys.argv.(!i + 1);
+        i := !i + 2
+      end else
+        i := !i + 1
+    done;
+    process_file Sys.argv.(1) !verify_opt !strategy_opt
