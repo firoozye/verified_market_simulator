@@ -33,7 +33,6 @@ type AlgoOrderqueue = tuple[
 class AlgoOrderBook:
     bids: SortedDict[Price, AlgoOrderqueue] = field(default_factory=SortedDict)  # pyright: ignore[reportInvalidTypeArguments]
     asks: SortedDict[Price, AlgoOrderqueue] = field(default_factory=SortedDict)  # pyright: ignore[reportInvalidTypeArguments]
-    pnl: int = 0
 
     @invariant("Maintains a queue position sorted list of bids and asks")
     def add_new_message(self, message: Message, queue_position: int) -> "AlgoOrderBook":
@@ -57,7 +56,6 @@ class AlgoOrderBook:
             return AlgoOrderBook(
                 asks=SortedDict({**self.asks, message.order.price: tuple(new_list)}),
                 bids=self.bids,
-                pnl=self.pnl,
             )
         else:
             level = self.bids.get(message.order.price, tuple())
@@ -68,7 +66,6 @@ class AlgoOrderBook:
             return AlgoOrderBook(
                 bids=SortedDict({**self.bids, message.order.price: tuple(new_list)}),
                 asks=self.asks,
-                pnl=self.pnl,
             )
 
     def apply_queue_position_delta(self, delta: QueuePositionDelta) -> "AlgoOrderBook":
@@ -91,7 +88,6 @@ class AlgoOrderBook:
                 return AlgoOrderBook(
                     asks=SortedDict({**self.asks, delta.price: tuple(new_level)}),
                     bids=self.bids,
-                    pnl=self.pnl,
                 )
 
             return self
@@ -114,7 +110,6 @@ class AlgoOrderBook:
                 return AlgoOrderBook(
                     bids=SortedDict({**self.bids, delta.price: tuple(new_level)}),
                     asks=self.asks,
-                    pnl=self.pnl,
                 )
 
             return self
@@ -142,7 +137,6 @@ class AlgoOrderBook:
                         {**self.asks, message.order.price: tuple(new_level)}
                     ),
                     bids=self.bids,
-                    pnl=self.pnl,
                 )
         else:
             if message.order.price in self.bids:
@@ -165,7 +159,6 @@ class AlgoOrderBook:
                         {**self.bids, message.order.price: tuple(new_level)}
                     ),
                     asks=self.asks,
-                    pnl=self.pnl,
                 )
 
         return self
@@ -182,7 +175,6 @@ class AlgoOrderBook:
                         {**self.asks, message.order.price: tuple(new_level)}
                     ),
                     bids=self.bids,
-                    pnl=self.pnl,
                 )
         else:
             if message.order.price in self.bids:
@@ -195,7 +187,6 @@ class AlgoOrderBook:
                         {**self.bids, message.order.price: tuple(new_level)}
                     ),
                     asks=self.asks,
-                    pnl=self.pnl,
                 )
 
         return self
@@ -258,13 +249,11 @@ class AlgoOrderBook:
             return AlgoOrderBook(
                 asks=SortedDict({**self.asks, executed_order.price: tuple(new_level)}),
                 bids=self.bids,
-                pnl=self.pnl,
             ), tuple(executed_reports)
         else:
             return AlgoOrderBook(
                 bids=SortedDict({**self.bids, executed_order.price: tuple(new_level)}),
                 asks=self.asks,
-                pnl=self.pnl,
             ), tuple(executed_reports)
 
     def get_immutable_snapshot(self) -> Snapshot:

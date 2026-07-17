@@ -10,7 +10,7 @@ from src.market.metrics.sharpe_ratio import Sharperatio
 @dataclass(slots=True, frozen=True)
 class AlgorithmPerformanceMetrics:
     _initial_budget: int
-    _algo_bugdet: int
+    _algo_budget: int
     # idk how to make this cleaner, cause both _algo_budget and the
     # _initial_budget need to be initialized to the same value
     _algo_position: int = 0
@@ -56,7 +56,7 @@ class AlgorithmPerformanceMetrics:
         return self._closed_trade_metrics.avg_loss
 
     def general_processing(self, price: int) -> Self:
-        equity: int = self._algo_bugdet + (self._algo_position * price)
+        equity: int = self._algo_budget + (self._algo_position * price)
         new_pnl = self._pnl_metric.calculate(equity, self._initial_budget)
         new_drawdown = self._drawdown_metric.calculate(equity)
         new_sharpe_ratio = self._sharpe_ratio_metric.calculate(equity)
@@ -69,11 +69,11 @@ class AlgorithmPerformanceMetrics:
 
     def on_filled_ask(self, price: int, size: int) -> Self:
         new_position = self._algo_position - size
-        new_bugdet = self._algo_bugdet + (price * size)
+        new_budget = self._algo_budget + (price * size)
         new_closed_metrics = self._closed_trade_metrics.on_filled_ask(price, size)
         new_state = replace(
             self,
-            _algo_bugdet=new_bugdet,
+            _algo_budget=new_budget,
             _algo_position=new_position,
             _closed_trade_metrics=new_closed_metrics,
         )
@@ -81,11 +81,11 @@ class AlgorithmPerformanceMetrics:
 
     def on_filled_bid(self, price: int, size: int) -> Self:
         new_position = self._algo_position + size
-        new_bugdet = self._algo_bugdet - (price * size)
+        new_budget = self._algo_budget - (price * size)
         new_closed_metrics = self._closed_trade_metrics.on_filled_bid(price, size)
         new_state = replace(
             self,
-            _algo_bugdet=new_bugdet,
+            _algo_budget=new_budget,
             _algo_position=new_position,
             _closed_trade_metrics=new_closed_metrics,
         )

@@ -37,13 +37,13 @@ We provide a few example strategies in the `scripts/` directory:
 To run the simulator against the preprocessed binary and attach the Mean Reversion strategy:
 
 ```bash
-nix develop -c dune exec simulator/bin/main.ml -- data/output.bin -strategy "python3 scripts/json_mean_reversion_strategy.py"
+nix develop -c dune exec simulator/bin/main.exe -- data/output.bin -strategy "python3 scripts/json_mean_reversion_strategy.py"
 ```
 
 If you want to run the dummy strategy instead:
 
 ```bash
-nix develop -c dune exec simulator/bin/main.ml -- data/output.bin -strategy "python3 scripts/dummy_strategy.py"
+nix develop -c dune exec simulator/bin/main.exe -- data/output.bin -strategy "python3 scripts/dummy_strategy.py"
 ```
 
 ### Writing Your Own Strategy

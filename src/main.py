@@ -81,7 +81,7 @@ initial_budget: int = usd_to_market_representation(100_000)
 algorithm_risk_state = AlgorithmRiskState(
     stats=RiskStats(initial_budget),
     metrics=AlgorithmPerformanceMetrics(
-        _initial_budget=initial_budget, _algo_bugdet=initial_budget
+        _initial_budget=initial_budget, _algo_budget=initial_budget
     ),
 )
 market_bar: MarketBar | None = None
@@ -215,7 +215,6 @@ with Streamer(
                         algorithm_risk_state.stats.capital
                         + algorithm_risk_state.stats.position * best_bid
                         - initial_budget
-                        + execution_book.algo_order_book.pnl
                     )
                 )
                 print(

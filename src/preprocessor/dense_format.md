@@ -42,9 +42,9 @@ The rest of the file consists of contiguous **34-byte** Message structs. The OCa
 #### Message Struct (34 Bytes)
 | Offset | Type | Name | Description |
 | :--- | :--- | :--- | :--- |
-| +0 | `uint8` | `event_type` | `1`=Submit, `2`=Cancel, `3`=Delete, `5`=ExecuteHidden, `6`=CrossTrade, `7`=Halt |
+| +0 | `uint8` | `event_type` | `0`=Unknown, `1`=Submit, `2`=Cancel, `3`=Delete, `4`=ExecuteVisible, `5`=ExecuteHidden, `6`=CrossTrade, `7`=Halt, `8`=SubmitIOC |
 | +1 | `int8` | `direction` | `-1`=Sell, `1`=Buy, `0`=Unknown |
 | +2 | `uint64` | `time_ns` | Total nanoseconds since midnight. |
-| +10 | `uint64` | `order_id` | Order ID (0 for aggressive/market orders). |
+| +10 | `uint64` | `order_id` | Order ID. For `SUBMIT_IOC` events this is a synthetic ID; for other events it is the (synthetic or recovered) resting order ID. |
 | +18 | `uint64` | `size` | Size in shares. |
 | +26 | `int64` | `price` | Price level. |

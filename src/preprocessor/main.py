@@ -189,7 +189,7 @@ def main():
                         time=time_ns,
                     )
                 elif event_type_raw == 4:
-                    if order_id not in known_ids:
+                    if order_id in pre_existing_orders:
                         # Dynamically inject the out-of-depth resting order just
                         # before it gets executed
                         yield Message(

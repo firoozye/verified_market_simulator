@@ -30,8 +30,8 @@ The pure functional matching engine and backtesting orchestrator.
   - Maintains the historical limit order book state functionally (`OrderMap` and `PriceMap` AVL trees).
   - Coordinates algorithm orders alongside historical events, accurately applying passive ghost fills and tracking algorithm PnL/Position.
   - Pauses execution and syncs JSON market state + fills to an external strategy process over `stdio`.
-- **How to run:** `nix develop -c dune exec simulator/bin/main.ml`
-- **How to run with a Strategy:** `nix develop -c dune exec simulator/bin/main.ml -- data/output.bin -strategy "python3 scripts/json_mean_reversion_strategy.py"`
+- **How to run:** `nix develop -c dune exec simulator/bin/main.exe`
+- **How to run with a Strategy:** `nix develop -c dune exec simulator/bin/main.exe -- data/output.bin -strategy "python3 scripts/json_mean_reversion_strategy.py"`
 
 ### 4. Formal Verification (In Progress)
 We are using `rocq-of-ocaml` (formerly `coq-of-ocaml`) to translate our pure `market_book.ml` into Rocq (Coq) to prove exchange invariants (Non-Crossing, Conservation of Liquidity, Price-Time Priority). We will use a Refinement Proof strategy (Abstract List Spec vs. AVL Tree Implementation) to simplify the proofs.

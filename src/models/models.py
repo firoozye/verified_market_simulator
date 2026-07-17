@@ -85,7 +85,6 @@ class Snapshot:
 class VisibleMarketState:
     algo_order_snapshot: Snapshot
     combined_snapshot: Snapshot
-    pnl: int
 
 
 @dataclass(slots=True, frozen=True)
