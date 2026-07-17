@@ -313,7 +313,6 @@ class ExecutionBook:
         return VisibleMarketState(
             combined_snapshot=combined_snapshot.get_certain_depth(depth),
             algo_order_snapshot=algo_snapshot.get_certain_depth(depth),
-            pnl=self.algo_order_book.pnl,
         )
 
     def get_market_order_book_snapshot(self) -> Snapshot:

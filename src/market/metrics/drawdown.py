@@ -9,6 +9,10 @@ class Drawdown:
 
     def calculate(self, currentEquity: int) -> Self:
         new_max_equity = max(self._max_equity, currentEquity)
+        if new_max_equity == 0:
+            return replace(
+                self, _max_equity=new_max_equity, max_drawdown=self.max_drawdown
+            )
         currentDrawdown: float = (new_max_equity - currentEquity) / new_max_equity
         new_max_drawdown = max(currentDrawdown, self.max_drawdown)
         return replace(self, _max_equity=new_max_equity, max_drawdown=new_max_drawdown)

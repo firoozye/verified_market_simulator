@@ -14,9 +14,11 @@ from src.binary_format.serialise import serialise_dense
 
 
 def parse_time(time_str: str) -> int:
-    # LOBSTER time is seconds from midnight (e.g., 34200.012345678)
-    # Convert to nanoseconds
-    return int(float(time_str) * 1_000_000_000)
+    # Convert to nanoseconds without floating-point precision loss.
+    s = time_str.strip()
+    seconds_str, dot, frac_str = s.partition(".")
+    frac_ns = int((frac_str + "000000000")[:9]) if dot else 0
+    return int(seconds_str) * 1_000_000_000 + frac_ns
 
 
 def main():

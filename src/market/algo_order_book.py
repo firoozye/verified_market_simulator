@@ -85,6 +85,7 @@ class AlgoOrderBook:
                         new_level.append(new_order)
                     else:
                         new_level.append(order)
+                new_level.sort(key=lambda o: (o.queue_position, o.order_id))
                 return AlgoOrderBook(
                     asks=SortedDict({**self.asks, delta.price: tuple(new_level)}),
                     bids=self.bids,
@@ -107,6 +108,7 @@ class AlgoOrderBook:
                         new_level.append(new_order)
                     else:
                         new_level.append(order)
+                new_level.sort(key=lambda o: (o.queue_position, o.order_id))
                 return AlgoOrderBook(
                     bids=SortedDict({**self.bids, delta.price: tuple(new_level)}),
                     asks=self.asks,
@@ -122,12 +124,10 @@ class AlgoOrderBook:
                 new_level = []
                 for order in level:
                     if order.order_id == message.order_id:
-                        new_order = replace(
-                            order,
-                            size=max(
-                                0, order.size - order.filled_size - message.order.size
-                            ),
+                        remaining = max(
+                            0, order.size - order.filled_size - message.order.size
                         )
+                        new_order = replace(order, size=order.filled_size + remaining)
                         if new_order.size > 0:
                             new_level.append(new_order)
                     else:
@@ -144,12 +144,10 @@ class AlgoOrderBook:
                 new_level = []
                 for order in level:
                     if order.order_id == message.order_id:
-                        new_order = replace(
-                            order,
-                            size=max(
-                                0, order.size - order.filled_size - message.order.size
-                            ),
+                        remaining = max(
+                            0, order.size - order.filled_size - message.order.size
                         )
+                        new_order = replace(order, size=order.filled_size + remaining)
                         if new_order.size > 0:
                             new_level.append(new_order)
                     else:
