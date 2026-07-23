@@ -33,40 +33,6 @@ def main():
     orderbook_file = Path(sys.argv[2])
     out_path = Path(sys.argv[3])
 
-    print("Pass 1: Discovering Pre-Existing Orders...")
-    known_ids = set()
-    # order_id -> {"price": int, "direction": int, "size": int}
-    pre_existing_orders = {}
-
-    with open(message_file, "r") as f:
-        reader = csv.reader(f)
-        for row in reader:
-            time_ns = parse_time(row[0])
-            event_type = int(row[1])
-            order_id = int(row[2])
-            size = int(row[3])
-            price = int(row[4])
-            direction = int(row[5])
-
-            if event_type == 1:
-                known_ids.add(order_id)
-            elif event_type in (2, 3, 4):
-                if order_id not in known_ids:
-                    if order_id not in pre_existing_orders:
-                        pre_existing_orders[order_id] = {
-                            "price": price,
-                            "direction": direction,
-                            "size": 0,
-                            "first_exec_time": float("inf"),
-                        }
-                    pre_existing_orders[order_id]["size"] += size
-                    if event_type == 4:
-                        pre_existing_orders[order_id]["first_exec_time"] = min(
-                            pre_existing_orders[order_id]["first_exec_time"], time_ns
-                        )
-
-    print(f"Found {len(pre_existing_orders)} pre-existing orders.")
-
     print("Reconstructing Initial Snapshot...")
     snapshot_asks = {}
     snapshot_bids = {}
@@ -96,37 +62,6 @@ def main():
 
     asks = []
     bids = []
-
-    # Filter out orders that never executed to prevent time-travel ghost orders
-    # If they never executed, they either safely belong to the anonymous
-    # block (if from 09:30) or they were submitted out-of-depth mid-day and
-    # shouldn't be in the initial book at all.
-    active_pre_existing = {
-        oid: info
-        for oid, info in pre_existing_orders.items()
-        if info["first_exec_time"] != float("inf")
-    }
-
-    # We also update the global dict so Pass 2 correctly maps un-executed
-    # mid-day cancels to synthetic IDs
-    pre_existing_orders = active_pre_existing
-
-    # Subtract pre-existing Event 4 orders from the snapshot to prevent double-counting,
-    # but DO NOT inject them into the initial book here. We will inject them
-    # just-in-time.
-    for order_id, info in pre_existing_orders.items():
-        if info["first_exec_time"] != float("inf"):
-            price = info["price"]
-            direction = info["direction"]
-            size = info["size"]
-            if direction == -1:  # SELL / ASK
-                if price in snapshot_asks:
-                    snapshot_asks[price] -= size
-            else:  # BUY / BID
-                if price in snapshot_bids:
-                    snapshot_bids[price] -= size
-
-    # Add remaining anonymous blocks
     SYNTHETIC_ID_BASE = 1_000_000_000_000
     for price, size in snapshot_asks.items():
         if size > 0:
@@ -135,16 +70,17 @@ def main():
         if size > 0:
             bids.append(Order(id=SYNTHETIC_ID_BASE + price, size=size, price=price))
 
-    # Sort strictly by price (bids descending, asks ascending) for binary format
     asks.sort(key=lambda o: o.price)
     bids.sort(key=lambda o: o.price, reverse=True)
 
     initial_book = Snapshot(asks=tuple(asks), bids=tuple(bids))
 
+    print(f"Initial Asks: {len(initial_book.asks)}")
+    print(f"Initial Bids: {len(initial_book.bids)}")
+
     print("Pass 2: Generating Binary Feed...")
 
     def message_generator():
-        synthetic_id = 1_000_000_000_000
         with open(message_file, "r") as f:
             reader = csv.reader(f)
             for row in reader:
@@ -163,76 +99,17 @@ def main():
                     else MessageDirection.UNKNOWN
                 )
 
-                # For unknown order_ids hitting anonymous blocks
-                # We use the synthetic ID
-                if order_id not in known_ids and order_id not in pre_existing_orders:
-                    # It must be hitting an anonymous block
-                    order_id = SYNTHETIC_ID_BASE + price
+                try:
+                    ev_type = EventType(event_type_raw)
+                except ValueError:
+                    ev_type = EventType.UNKNOWN
 
-                if event_type_raw == 1:
-                    yield Message(
-                        event_type=EventType.SUBMIT_ORDER,
-                        order=Order(id=order_id, size=size, price=price),
-                        direction=direction,
-                        time=time_ns,
-                    )
-                elif event_type_raw == 2:
-                    yield Message(
-                        event_type=EventType.CANCEL,
-                        order=Order(id=order_id, size=size, price=price),
-                        direction=direction,
-                        time=time_ns,
-                    )
-                elif event_type_raw == 3:
-                    yield Message(
-                        event_type=EventType.DELETE,
-                        order=Order(id=order_id, size=size, price=price),
-                        direction=direction,
-                        time=time_ns,
-                    )
-                elif event_type_raw == 4:
-                    if order_id in pre_existing_orders:
-                        # Dynamically inject the out-of-depth resting order just
-                        # before it gets executed
-                        yield Message(
-                            event_type=EventType.SUBMIT_ORDER,
-                            order=Order(id=order_id, size=size, price=price),
-                            direction=direction,
-                            time=time_ns,
-                        )
-
-                    # EXECUTE_VISIBLE -> Aggressive SUBMIT_ORDER
-                    # We flip the direction! If resting was SELL(-1),
-                    # aggressive is BUY(1)
-                    aggressive_direction = (
-                        MessageDirection.BUY
-                        if direction == MessageDirection.SELL
-                        else MessageDirection.SELL
-                    )
-
-                    synthetic_id += 1
-                    yield Message(
-                        event_type=EventType.SUBMIT_IOC,
-                        order=Order(id=synthetic_id, size=size, price=price),
-                        direction=aggressive_direction,
-                        time=time_ns,
-                    )
-                elif event_type_raw == 5:
-                    pass
-                elif event_type_raw == 6:
-                    yield Message(
-                        event_type=EventType.CROSS_TRADE,
-                        order=Order(id=order_id, size=size, price=price),
-                        direction=direction,
-                        time=time_ns,
-                    )
-                elif event_type_raw == 7:
-                    yield Message(
-                        event_type=EventType.TRADING_HALT,
-                        order=Order(id=order_id, size=size, price=price),
-                        direction=direction,
-                        time=time_ns,
-                    )
+                yield Message(
+                    event_type=ev_type,
+                    order=Order(id=order_id, size=size, price=price),
+                    direction=direction,
+                    time=time_ns,
+                )
 
     # Date parse from filename (e.g. AAPL_2026-01-02_...)
     date_str = message_file.name.split("_")[1]

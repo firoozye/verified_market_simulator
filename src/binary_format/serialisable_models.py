@@ -11,7 +11,6 @@ class EventType(IntEnum):
     EXECUTE_HIDDEN = 5
     CROSS_TRADE = 6
     TRADING_HALT = 7
-    SUBMIT_IOC = 8
 
 
 class MessageDirection(Enum):

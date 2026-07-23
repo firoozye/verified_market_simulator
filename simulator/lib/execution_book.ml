@@ -41,7 +41,7 @@ let initialize_from_snapshot eb (asks : order list) (bids : order list) =
 let process_new_market_message eb msg =
   let (new_market_book, queue_delta) = Market_book.process_message eb.market_book msg in
   match msg.event_type with
-  | Submit | SubmitIOC ->
+  | Submit ->
       ({ eb with market_book = new_market_book }, [])
   | Cancel | Delete ->
       let new_algo_book = Algo_book.apply_queue_position_delta eb.algo_book queue_delta in
