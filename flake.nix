@@ -37,6 +37,7 @@
             ocamlPackages.findlib
             ocamlPackages.yojson
             coq
+            coqPackages.stdlib
             pkg-config
           ];
 

@@ -40,24 +40,25 @@ let serialize_fill_report (r: Algo_book.executed_order_report) =
   ]
 
 let serialize_market_state (eb: Execution_book.t) time_ns fills =
-  let open Market_book in
-  
   let map_level p level =
-    `List [`Int (Int64.to_int p); `Int (Int64.to_int level.total_volume)]
+    `List [`Int p; `Int level.Extracted_proofs.Market_book_extracted.total_volume]
   in
   
-  let rec take n seq acc =
+  let rec get_top_asks n map acc =
     if n = 0 then List.rev acc
-    else match seq () with
-    | Seq.Nil -> List.rev acc
-    | Seq.Cons (x, next) -> take (n - 1) next (x :: acc)
+    else match Market_book.get_min_elt map with
+    | None -> List.rev acc
+    | Some (p, l) -> get_top_asks (n - 1) (Extracted_proofs.Market_book_extracted.PriceMap.remove p map) ((p, l) :: acc)
+  in
+  let rec get_top_bids n map acc =
+    if n = 0 then List.rev acc
+    else match Market_book.get_max_elt map with
+    | None -> List.rev acc
+    | Some (p, l) -> get_top_bids (n - 1) (Extracted_proofs.Market_book_extracted.PriceMap.remove p map) ((p, l) :: acc)
   in
   
-  let asks_seq = PriceMap.to_seq eb.market_book.asks in
-  let bids_seq = PriceMap.to_rev_seq eb.market_book.bids in
-  
-  let asks_json = take 10 asks_seq [] |> List.map (fun (p, l) -> map_level p l) in
-  let bids_json = take 10 bids_seq [] |> List.map (fun (p, l) -> map_level p l) in
+  let asks_json = get_top_asks 10 eb.market_book.asks [] |> List.map (fun (p, l) -> map_level p l) in
+  let bids_json = get_top_bids 10 eb.market_book.bids [] |> List.map (fun (p, l) -> map_level p l) in
   
   let map_algo_queue (p, (q: Algo_book.algo_order_queue)) =
     let total_remaining = List.fold_left (fun acc (o: Algo_book.algo_order) -> Int64.add acc (Int64.sub o.Algo_book.size o.Algo_book.filled_size)) 0L q in

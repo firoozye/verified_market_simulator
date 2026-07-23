@@ -1,0 +1,16 @@
+(coq.theory
+ (name proofs)
+ (modules Models MarketBook))
+
+(rule
+ (targets market_book_extracted.ml)
+ (deps Extraction.v Models.vo MarketBook.vo)
+ (action
+  (progn
+   (run coqc -R . proofs Extraction.v)
+   (system "rm -f market_book_extracted.mli"))))
+
+(library
+ (name extracted_proofs)
+ (flags (:standard -w -39))
+ (modules market_book_extracted))
