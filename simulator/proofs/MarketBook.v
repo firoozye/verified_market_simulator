@@ -224,8 +224,7 @@ Fixpoint sum_queue_volume (q : order_queue) : Z :=
   | (_, vol) :: rest => (vol + sum_queue_volume rest)%Z
   end.
 
-(* Currently, this is a placeholder for the actual proof process. 
-   Proving AVL tree invariants requires deep FMapFacts usage. *)
+
 Fixpoint filter_and_shift_spec (oid : Z) (remove_qty : Z) (is_full_remove : bool)
                                (queue : order_queue) (delta : Z) (start_pos : Z) 
                                : (order_queue * Z * Z) :=
