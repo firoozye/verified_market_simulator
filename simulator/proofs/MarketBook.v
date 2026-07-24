@@ -219,10 +219,14 @@ Require Import Coq.micromega.Lia.
 Require Import Coq.Lists.List.
 Import ListNotations.
 
-Fixpoint sum_queue_volume (q : order_queue) : Z :=
+Fixpoint queue_volume (orders_map : OrderMap.t order) (q : order_queue) : Z :=
   match q with
   | nil => 0%Z
-  | (_, vol) :: rest => (vol + sum_queue_volume rest)%Z
+  | (oid, _) :: rest =>
+      match OrderMap.find oid orders_map with
+      | Some ord => (ord.(size) + queue_volume orders_map rest)%Z
+      | None => queue_volume orders_map rest
+      end
   end.
 
 
@@ -440,5 +444,92 @@ Proof.
       * apply (ValidQueue_weaken _ _ (q_pos + size ord + delta)%Z).
         -- exact IH.
         -- lia.
+Qed.
+
+Lemma queue_volume_compat :
+  forall q orders_map new_orders,
+  NoDup_OIDs q ->
+  (forall oid, In oid (map fst q) -> OrderMap.find oid new_orders = OrderMap.find oid orders_map) ->
+  queue_volume new_orders q = queue_volume orders_map q.
+Proof.
+  induction q as [| [q_oid q_pos] rest IH]; intros orders_map new_orders Hnodup Hcompat.
+  - reflexivity.
+  - simpl in Hnodup. destruct Hnodup as [Hnotin Hnodup_rest].
+    simpl. rewrite Hcompat by (left; reflexivity).
+    destruct (OrderMap.find q_oid orders_map).
+    + erewrite IH; eauto. intros oid HIn. apply Hcompat. right. exact HIn.
+    + erewrite IH; eauto. intros oid HIn. apply Hcompat. right. exact HIn.
+Qed.
+
+Lemma queue_volume_shift :
+  forall q orders_map target_oid remove_qty is_full delta start_pos new_q fd fs,
+  ~ In target_oid (map fst q) ->
+  filter_and_shift_spec target_oid remove_qty is_full q delta start_pos = (new_q, fd, fs) ->
+  queue_volume orders_map new_q = queue_volume orders_map q.
+Proof.
+  induction q as [| [q_oid q_pos] rest IH]; intros orders_map target_oid remove_qty is_full delta start_pos new_q fd fs Hnotin Heq_filter.
+  - simpl in Heq_filter. injection Heq_filter as Heq_new _ _. subst new_q. reflexivity.
+  - simpl in Hnotin.
+    simpl in Heq_filter. destruct (Z.eqb q_oid target_oid) eqn:Heq.
+    + apply Z.eqb_eq in Heq. subst q_oid.
+      exfalso. apply Hnotin. left. reflexivity.
+    + destruct (filter_and_shift_spec target_oid remove_qty is_full rest delta start_pos) as [[rest_new r_fd] r_fs] eqn:Hfilter_rest.
+      injection Heq_filter as Heq_new _ _. subst new_q.
+      simpl. destruct (OrderMap.find q_oid orders_map).
+      * assert (Hnotin_rest: ~ In target_oid (map fst rest)) by (intro H; apply Hnotin; right; exact H).
+        erewrite IH; eauto.
+      * assert (Hnotin_rest: ~ In target_oid (map fst rest)) by (intro H; apply Hnotin; right; exact H).
+        erewrite IH; eauto.
+Qed.
+
+Lemma queue_volume_filter_spec :
+  forall (q : order_queue) (orders_map : OrderMap.t order) (target_oid : Z) (target_ord : order) (remove_qty : Z) (is_full : bool) (delta start_pos : Z),
+  In target_oid (map fst q) ->
+  NoDup_OIDs q ->
+  OrderMap.find target_oid orders_map = Some target_ord ->
+  (0 <= remove_qty <= size target_ord)%Z ->
+  (is_full = true -> remove_qty = size target_ord) ->
+  let new_orders := if is_full then OrderMap.remove target_oid orders_map
+                    else OrderMap.add target_oid ({| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} : order) orders_map in
+  queue_volume new_orders (let '(new_q, _, _) := filter_and_shift_spec target_oid remove_qty is_full q delta start_pos in new_q) =
+  (queue_volume orders_map q - remove_qty)%Z.
+Proof.
+  induction q as [| [q_oid q_pos] rest IH]; intros orders_map target_oid target_ord remove_qty is_full delta start_pos HIn Hnodup Hfind Hqty Hfull.
+  - simpl in HIn. contradiction.
+  - simpl in Hnodup. destruct Hnodup as [Hnotin Hnodup_rest].
+    simpl. destruct (Z.eqb q_oid target_oid) eqn:Heq.
+    + apply Z.eqb_eq in Heq. subst q_oid.
+      destruct is_full eqn:His_full.
+      * assert (remove_qty = size target_ord) by (apply Hfull; reflexivity). subst remove_qty.
+        destruct (filter_and_shift_spec target_oid (size target_ord) true rest (- size target_ord) q_pos) as [[new_q fd] fs] eqn:Hfilter.
+        erewrite queue_volume_shift; eauto.
+        rewrite (queue_volume_compat rest orders_map (OrderMap.remove target_oid orders_map)); auto.
+        -- rewrite Hfind. lia.
+        -- intros oid HIn_rest. rewrite OrderMapFacts.remove_neq_o.
+           ++ reflexivity.
+           ++ intro Heq_oid. subst. apply Hnotin in HIn_rest. exact HIn_rest.
+      * destruct (filter_and_shift_spec target_oid remove_qty false rest (- remove_qty) q_pos) as [[new_q fd] fs] eqn:Hfilter.
+        simpl. rewrite OrderMapFacts.add_eq_o by reflexivity.
+        erewrite queue_volume_shift; eauto.
+        rewrite (queue_volume_compat rest orders_map (OrderMap.add target_oid ({| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |}) orders_map)); auto.
+        -- rewrite Hfind. simpl. lia.
+        -- intros oid HIn_rest. rewrite OrderMapFacts.add_neq_o.
+           ++ reflexivity.
+           ++ intro Heq_oid. subst. apply Hnotin in HIn_rest. exact HIn_rest.
+    + apply Z.eqb_neq in Heq.
+      destruct (filter_and_shift_spec target_oid remove_qty is_full rest delta start_pos) as [[new_q fd] fs] eqn:Hfilter.
+      simpl in HIn. destruct HIn as [HIn | HIn].
+      * apply Heq in HIn. contradiction.
+      * specialize (IH orders_map target_oid target_ord remove_qty is_full delta start_pos HIn Hnodup_rest Hfind Hqty Hfull).
+        simpl. rewrite Hfilter in IH.
+        destruct is_full.
+        -- rewrite OrderMapFacts.remove_neq_o; [|intro Heq_rev; apply Heq; symmetry; exact Heq_rev].
+           destruct (OrderMap.find q_oid orders_map).
+           ++ rewrite IH. lia.
+           ++ rewrite IH. lia.
+        -- rewrite OrderMapFacts.add_neq_o; [|intro Heq_rev; apply Heq; symmetry; exact Heq_rev].
+           destruct (OrderMap.find q_oid orders_map).
+           ++ rewrite IH. lia.
+           ++ rewrite IH. lia.
 Qed.
 
