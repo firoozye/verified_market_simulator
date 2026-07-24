@@ -5,7 +5,7 @@ This repository contains a high-performance, functionally pure market simulator 
 
 ## Architectural Paradigm
 WE WANT FUNCTIONAL, WE WANT STATELESS TO AVOID STATE BUGS AND TO EASE FORMAL VERIFICATION.
-The core matching engine has been entirely rewritten in **OCaml** to be purely functional (no `ref` cells or mutable state loops). This allows us to mathematically prove invariants using Rocq (`coq-of-ocaml`).
+The core matching engine has been entirely rewritten to be purely functional (no `ref` cells or mutable state loops). Because we want ironclad guarantees, we write the core logic and state types directly in **Rocq (Coq)** and use **Coq Extraction** to generate the OCaml code for the simulator.
 
 ## Codebase Structure & The Moving Parts
 
@@ -24,18 +24,22 @@ To bridge the gap between Python and OCaml with maximum performance, we use a cu
 
 ### 3. The Simulator Engine (OCaml)
 The pure functional matching engine and backtesting orchestrator.
-- **Location:** `simulator/lib/market_book.ml` (Core Logic), `simulator/lib/algo_book.ml` (Algorithm State), `simulator/lib/execution_book.ml` (Simulation Coordinator), `simulator/bin/main.ml` (Entrypoint).
+- **Location:** `simulator/lib/market_book.ml` (OCaml wrapper around Coq), `simulator/lib/algo_book.ml` (Algorithm State), `simulator/lib/execution_book.ml` (Simulation Coordinator), `simulator/bin/main.ml` (Entrypoint).
 - **Responsibilities:**
   - Reads `data/output.bin`.
-  - Maintains the historical limit order book state functionally (`OrderMap` and `PriceMap` AVL trees).
+  - Maintains the historical limit order book state functionally.
   - Coordinates algorithm orders alongside historical events, accurately applying passive ghost fills and tracking algorithm PnL/Position.
   - Pauses execution and syncs JSON market state + fills to an external strategy process over `stdio`.
 - **How to run:** `nix develop -c dune exec simulator/bin/main.exe`
 - **How to run with a Strategy:** `nix develop -c dune exec simulator/bin/main.exe -- data/output.bin -strategy "python3 scripts/json_mean_reversion_strategy.py"`
 
-### 4. Formal Verification (In Progress)
-We are using `rocq-of-ocaml` (formerly `coq-of-ocaml`) to translate our pure `market_book.ml` into Rocq (Coq) to prove exchange invariants (Non-Crossing, Conservation of Liquidity, Price-Time Priority). We will use a Refinement Proof strategy (Abstract List Spec vs. AVL Tree Implementation) to simplify the proofs.
+### 4. Formal Verification (Rocq / Coq)
+Instead of verifying OCaml code directly, we write our core data structures and matching engine logic in Rocq (`simulator/proofs/MarketBook.v`) and extract it to OCaml via `dune` (`market_book_extracted.ml`).
 - **Proof Directory:** `simulator/proofs/`
+- **Verification Technique (Refinement):** Because the production matching engine uses highly optimized, tail-recursive accumulator functions (like `filter_and_shift`), we use a **Two-Tier Refinement** approach. We write a clean, non-tail-recursive Spec function, prove invariants on the Spec, and then formally prove that the heavily optimized implementation is strictly equivalent to the Spec.
+- **Proven Invariants:**
+  - `filter_and_shift_length`: Shifting or deleting orders mathematically guarantees no artificial inflation of the queue length (no synthetic ghost orders are created).
+  - `filter_and_shift_preserves_elements`: When the engine searches a queue to delete or cancel a specific target order, it is mathematically proven to never drop or lose any other un-targeted orders from the book.
 
 ## Testing & Validation
 ### Snapshot Tests for Parity
