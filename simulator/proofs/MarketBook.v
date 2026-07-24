@@ -8,6 +8,7 @@ From Stdlib Require Export Structures.OrderedTypeEx.
 Require Import Models.
 
 Module OrderMap := FMapAVL.Make Z_as_OT.
+Module OrderMapFacts := FMapFacts.WFacts_fun Z_as_OT OrderMap.
 Module PriceMap := FMapAVL.Make Z_as_OT.
 
 Definition order_queue := list (Z * Z).
@@ -391,8 +392,9 @@ Proof.
 Qed.
 
 Lemma ValidQueue_filter_spec :
-  forall (q : order_queue) (orders_map : OrderMap.t order) (bound target_oid : Z) target_ord (remove_qty : Z) (is_full : bool) (delta start_pos : Z),
+  forall (q : order_queue) (orders_map : OrderMap.t order) (bound target_oid : Z) (target_ord : order) (remove_qty : Z) (is_full : bool) (delta start_pos : Z),
   ValidQueue orders_map q bound ->
+  NoDup_OIDs q ->
   OrderMap.find target_oid orders_map = Some target_ord ->
   (0 <= remove_qty <= size target_ord)%Z ->
   (delta <= 0)%Z ->
@@ -401,6 +403,42 @@ Lemma ValidQueue_filter_spec :
              (let '(new_q, _, _) := filter_and_shift_spec target_oid remove_qty is_full q delta start_pos in new_q)
              (bound + delta)%Z.
 Proof.
-  (* The actual proof requires handling uniqueness of target_oid, but we will leave this as Admitted for now so the user can see we formulated it correctly! *)
-Admitted.
+  induction q as [| [q_oid q_pos] rest IH]; intros orders_map bound target_oid target_ord remove_qty is_full delta start_pos Hval Hnodup Hfind Hqty Hdelta.
+  - simpl. exact I.
+  - simpl in Hval. destruct Hval as [Hpos [ord [Hfind_q Hrest]]].
+    simpl in Hnodup. destruct Hnodup as [Hnotin Hnodup_rest].
+    simpl. destruct (Z.eqb q_oid target_oid) eqn:Heq.
+    + apply Z.eqb_eq in Heq. subst q_oid.
+      rewrite Hfind in Hfind_q. injection Hfind_q as Heq_ord. subst ord.
+      destruct is_full.
+      * specialize (IH orders_map (q_pos + size target_ord)%Z target_oid target_ord remove_qty true (- remove_qty)%Z q_pos Hrest Hnodup_rest Hfind Hqty).
+        assert (Hdelta_new: (- remove_qty <= 0)%Z) by lia.
+        specialize (IH Hdelta_new).
+        destruct (filter_and_shift_spec target_oid remove_qty true rest (- remove_qty) q_pos) as [[new_q fd] fs].
+        simpl in *. apply (ValidQueue_weaken _ _ (q_pos + size target_ord + - remove_qty)%Z).
+        -- exact IH.
+        -- lia.
+      * specialize (IH orders_map (q_pos + size target_ord)%Z target_oid target_ord remove_qty false (- remove_qty)%Z q_pos Hrest Hnodup_rest Hfind Hqty).
+        assert (Hdelta_new: (- remove_qty <= 0)%Z) by lia.
+        specialize (IH Hdelta_new).
+        destruct (filter_and_shift_spec target_oid remove_qty false rest (- remove_qty) q_pos) as [[new_q fd] fs].
+        simpl in *. split; [lia|].
+        exists ({| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} : order).
+        split.
+        -- apply OrderMapFacts.add_eq_o. reflexivity.
+        -- apply (ValidQueue_weaken _ _ (q_pos + size target_ord + - remove_qty)%Z).
+           ++ exact IH.
+           ++ simpl. lia.
+    + apply Z.eqb_neq in Heq.
+      specialize (IH orders_map (q_pos + size ord)%Z target_oid target_ord remove_qty is_full delta start_pos Hrest Hnodup_rest Hfind Hqty Hdelta).
+      destruct (filter_and_shift_spec target_oid remove_qty is_full rest delta start_pos) as [[new_q fd] fs].
+      simpl in *. split; [lia|].
+      exists ord. split.
+      * destruct is_full.
+        -- rewrite OrderMapFacts.remove_neq_o; auto.
+        -- rewrite OrderMapFacts.add_neq_o; auto.
+      * apply (ValidQueue_weaken _ _ (q_pos + size ord + delta)%Z).
+        -- exact IH.
+        -- lia.
+Qed.
 
