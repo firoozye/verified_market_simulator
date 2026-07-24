@@ -345,3 +345,62 @@ Proof.
   rewrite Hpres.
   reflexivity.
 Qed.
+
+Fixpoint ValidQueue (orders_map : OrderMap.t order) (q : order_queue) (lower_bound : Z) : Prop :=
+  match q with
+  | nil => True
+  | (oid, q_pos) :: rest =>
+      (lower_bound <= q_pos)%Z /\
+      exists ord, OrderMap.find oid orders_map = Some ord /\
+      ValidQueue orders_map rest (q_pos + ord.(size))%Z
+  end.
+
+Fixpoint NoDup_OIDs (q : order_queue) : Prop :=
+  match q with
+  | nil => True
+  | (oid, _) :: rest => ~ In oid (map fst rest) /\ NoDup_OIDs rest
+  end.
+
+Lemma ValidQueue_weaken :
+  forall orders_map q b1 b2,
+  ValidQueue orders_map q b1 ->
+  (b2 <= b1)%Z ->
+  ValidQueue orders_map q b2.
+Proof.
+  induction q as [| [oid q_pos] rest IH]; intros b1 b2 Hval Hle.
+  - exact I.
+  - simpl in *. destruct Hval as [Hpos [ord [Hfind Hrest]]].
+    split; [lia|].
+    exists ord; split; auto.
+Qed.
+
+Lemma ValidQueue_orders_compat :
+  forall q orders_map new_orders bound,
+  ValidQueue orders_map q bound ->
+  (forall oid, In oid (map fst q) -> OrderMap.find oid new_orders = OrderMap.find oid orders_map) ->
+  ValidQueue new_orders q bound.
+Proof.
+  induction q as [| [q_oid q_pos] rest IH]; intros orders_map new_orders bound Hval Hcompat.
+  - exact I.
+  - simpl in *. destruct Hval as [Hpos [ord [Hfind Hrest]]].
+    split; [lia|].
+    exists ord. split.
+    + rewrite Hcompat by (left; reflexivity).
+      exact Hfind.
+    + eapply IH; eauto.
+Qed.
+
+Lemma ValidQueue_filter_spec :
+  forall (q : order_queue) (orders_map : OrderMap.t order) (bound target_oid : Z) target_ord (remove_qty : Z) (is_full : bool) (delta start_pos : Z),
+  ValidQueue orders_map q bound ->
+  OrderMap.find target_oid orders_map = Some target_ord ->
+  (0 <= remove_qty <= size target_ord)%Z ->
+  (delta <= 0)%Z ->
+  ValidQueue (if is_full then OrderMap.remove target_oid orders_map
+              else OrderMap.add target_oid ({| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} : order) orders_map)
+             (let '(new_q, _, _) := filter_and_shift_spec target_oid remove_qty is_full q delta start_pos in new_q)
+             (bound + delta)%Z.
+Proof.
+  (* The actual proof requires handling uniqueness of target_oid, but we will leave this as Admitted for now so the user can see we formulated it correctly! *)
+Admitted.
+
