@@ -71,10 +71,10 @@ let process_new_algo_submit_order eb msg =
     let queue = List.rev queue_rev in
     List.iter (fun (order_id_int, _) ->
       if !remaining_size > 0 then
-        match OrderMap.find order_id_int eb.market_book.orders with
+        match OrderMap.find_opt order_id_int eb.market_book.orders with
         | None -> ()
         | Some real_order ->
-            let consumed_qty = match OrderMap.find order_id_int !new_consumed with Some x -> x | None -> 0 in
+            let consumed_qty = match OrderMap.find_opt order_id_int !new_consumed with Some x -> x | None -> 0 in
             let available_qty = max 0 (real_order.size - consumed_qty) in
             let fill_qty = min !remaining_size available_qty in
             if fill_qty > 0 then begin
@@ -108,7 +108,7 @@ let process_new_algo_submit_order eb msg =
       | None -> ()
       | Some (price, level) ->
           if msg.order.price >= price then begin
-            match_against_queue price level.Extracted_proofs.Market_book_extracted.queue_rev;
+            match_against_queue price level.queue_rev;
             match_loop (PriceMap.remove price map)
           end
     in match_loop eb.market_book.asks
@@ -119,7 +119,7 @@ let process_new_algo_submit_order eb msg =
       | None -> ()
       | Some (price, level) ->
           if msg.order.price <= price then begin
-            match_against_queue price level.Extracted_proofs.Market_book_extracted.queue_rev;
+            match_against_queue price level.queue_rev;
             match_loop (PriceMap.remove price map)
           end
     in match_loop eb.market_book.bids);

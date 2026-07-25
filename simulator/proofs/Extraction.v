@@ -47,21 +47,37 @@ Extract Inlined Constant Z.compare => "(fun x y -> if x = y then 0 else if x < y
 Extract Inlined Constant Pos.compare => "(fun x y -> if x = y then 0 else if x < y then -1 else 1)".
 Extract Inlined Constant Pos.compare_cont => "(fun c x y -> if x = y then c else if x < y then -1 else 1)".
 
-Extract Constant MarketBook.OrderMap.find => "Models.OrderMap.find_opt".
-Extract Constant MarketBook.OrderMap.add => "Models.OrderMap.add".
-Extract Constant MarketBook.OrderMap.remove => "Models.OrderMap.remove".
-Extract Constant MarketBook.OrderMap.empty => "Models.OrderMap.empty".
-Extract Constant MarketBook.OrderMap.t "'a" => "Models.OrderMap.t".
+Extract Constant OrderMap.find => "Models.OrderMap.find_opt".
+Extract Constant OrderMap.add => "Models.OrderMap.add".
+Extract Constant OrderMap.remove => "Models.OrderMap.remove".
+Extract Constant OrderMap.empty => "Models.OrderMap.empty".
+Extract Constant OrderMap.t "'a" => "Models.OrderMap.t".
 
-Extract Constant MarketBook.PriceMap.find => "Models.PriceMap.find_opt".
-Extract Constant MarketBook.PriceMap.add => "Models.PriceMap.add".
-Extract Constant MarketBook.PriceMap.remove => "Models.PriceMap.remove".
-Extract Constant MarketBook.PriceMap.empty => "Models.PriceMap.empty".
-Extract Constant MarketBook.PriceMap.elements => "Models.PriceMap.bindings".
-Extract Constant MarketBook.PriceMap.t "'a" => "Models.PriceMap.t".
+Extract Constant PriceMap.find => "Models.PriceMap.find_opt".
+Extract Constant PriceMap.add => "Models.PriceMap.add".
+Extract Constant PriceMap.remove => "Models.PriceMap.remove".
+Extract Constant PriceMap.empty => "Models.PriceMap.empty".
+Extract Constant PriceMap.elements => "Models.PriceMap.bindings".
+Extract Constant PriceMap.t "'a" => "Models.PriceMap.t".
 
 Extract Inlined Constant rev => "List.rev".
 Extract Inlined Constant app => "List.append".
 Extract Inlined Constant map => "List.map".
+
+Extract Inductive MarketBook.price_level => "Models.price_level" [ "(fun (total_volume, queue_rev) -> { Models.total_volume = total_volume; queue_rev = queue_rev })" ].
+Extract Constant MarketBook.total_volume => "(fun (r : Models.price_level) -> r.total_volume)".
+Extract Constant MarketBook.queue_rev => "(fun (r : Models.price_level) -> r.queue_rev)".
+
+Extract Inductive MarketBook.t => "Models.book" [ "(fun (orders, bids, asks) -> { Models.orders = orders; bids = bids; asks = asks })" ].
+Extract Constant MarketBook.orders => "(fun (r : Models.book) -> r.orders)".
+Extract Constant MarketBook.bids => "(fun (r : Models.book) -> r.bids)".
+Extract Constant MarketBook.asks => "(fun (r : Models.book) -> r.asks)".
+
+Extract Constant MarketBook.reduce_liquidity => "Models.reduce_liquidity".
+
+Extract Constant MarketBook.empty => "Models.empty_book".
+Extract Constant MarketBook.process_message => "Models.process_message".
+Extract Constant MarketBook.get_top_n_levels => "Models.get_top_n_levels".
+Extract Constant MarketBook.get_next_queue_position => "Models.get_next_queue_position".
 
 Extraction "market_book_extracted.ml" empty get_next_queue_position process_message get_top_n_levels.

@@ -40,20 +40,20 @@ let serialize_fill_report (r: Algo_book.executed_order_report) =
 
 let serialize_market_state (eb: Execution_book.t) time_ns fills =
   let map_level p level =
-    `List [`Int p; `Int level.Extracted_proofs.Market_book_extracted.total_volume]
+    `List [`Int p; `Int level.total_volume]
   in
   
   let rec get_top_asks n map acc =
     if n = 0 then List.rev acc
     else match Market_book.get_min_elt map with
     | None -> List.rev acc
-    | Some (p, l) -> get_top_asks (n - 1) (Extracted_proofs.Market_book_extracted.PriceMap.remove p map) ((p, l) :: acc)
+    | Some (p, l) -> get_top_asks (n - 1) (Market_book.PriceMap.remove p map) ((p, l) :: acc)
   in
   let rec get_top_bids n map acc =
     if n = 0 then List.rev acc
     else match Market_book.get_max_elt map with
     | None -> List.rev acc
-    | Some (p, l) -> get_top_bids (n - 1) (Extracted_proofs.Market_book_extracted.PriceMap.remove p map) ((p, l) :: acc)
+    | Some (p, l) -> get_top_bids (n - 1) (Market_book.PriceMap.remove p map) ((p, l) :: acc)
   in
   
   let asks_json = get_top_asks 10 eb.market_book.asks [] |> List.map (fun (p, l) -> map_level p l) in
