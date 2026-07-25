@@ -15,21 +15,21 @@ Extract Inductive Models.event_type => "Models.event_type" [
 ].
 
 Extract Inductive Models.order => "Models.order" [ "(fun (id, size, price) -> ({ Models.id = id; size = size; price = price } : Models.order))" ].
-Extract Constant Models.id => "(fun (r : Models.order) -> r.id)".
-Extract Constant Models.size => "(fun (r : Models.order) -> r.size)".
-Extract Constant Models.price => "(fun (r : Models.order) -> r.price)".
+Extract Inlined Constant Models.id => "(fun (r : Models.order) -> r.id)".
+Extract Inlined Constant Models.size => "(fun (r : Models.order) -> r.size)".
+Extract Inlined Constant Models.price => "(fun (r : Models.order) -> r.price)".
 
 Extract Inductive Models.message => "Models.message" [ "(fun (event_type, direction, time_ns, order) -> ({ Models.event_type = event_type; direction = direction; time_ns = time_ns; order = order } : Models.message))" ].
-Extract Constant Models.event_type_val => "(fun (r : Models.message) -> r.event_type)".
-Extract Constant Models.direction => "(fun (r : Models.message) -> r.direction)".
-Extract Constant Models.time_ns => "(fun (r : Models.message) -> r.time_ns)".
-Extract Constant Models.order_val => "(fun (r : Models.message) -> r.order)".
+Extract Inlined Constant Models.event_type_val => "(fun (r : Models.message) -> r.event_type)".
+Extract Inlined Constant Models.direction => "(fun (r : Models.message) -> r.direction)".
+Extract Inlined Constant Models.time_ns => "(fun (r : Models.message) -> r.time_ns)".
+Extract Inlined Constant Models.order_val => "(fun (r : Models.message) -> r.order)".
 
 Extract Inductive Models.queue_position_delta => "Models.queue_position_delta" [ "(fun (side, price, delta, start_queue_position) -> ({ Models.side = side; price = price; delta = delta; start_queue_position = start_queue_position } : Models.queue_position_delta))" ].
-Extract Constant Models.delta_side => "(fun (r : Models.queue_position_delta) -> r.side)".
-Extract Constant Models.delta_price => "(fun (r : Models.queue_position_delta) -> r.price)".
-Extract Constant Models.delta_val => "(fun (r : Models.queue_position_delta) -> r.delta)".
-Extract Constant Models.start_queue_position => "(fun (r : Models.queue_position_delta) -> r.start_queue_position)".
+Extract Inlined Constant Models.delta_side => "(fun (r : Models.queue_position_delta) -> r.side)".
+Extract Inlined Constant Models.delta_price => "(fun (r : Models.queue_position_delta) -> r.price)".
+Extract Inlined Constant Models.delta_val => "(fun (r : Models.queue_position_delta) -> r.delta)".
+Extract Inlined Constant Models.start_queue_position => "(fun (r : Models.queue_position_delta) -> r.start_queue_position)".
 
 Extract Inlined Constant Z.add => "(+)".
 Extract Inlined Constant Z.sub => "(-)".
