@@ -1,6 +1,12 @@
 # Simulator Performance Benchmark Comparison
 
-This document compares the performance and design of the four market simulator versions when running on the AAPL dataset (492,059 LOBSTER messages, March 3, 2025).
+This document compares the performance and design of the four market simulator versions when running on the AAPL dataset.
+
+### Benchmark Setup & Methodology
+* **Underlying Data**: The benchmark uses a single full day of historical LOBSTER tick data for Apple Inc. (AAPL) on March 3, 2025. The raw input consists of the standard LOBSTER message CSV file (`AAPL_2025-03-03_24900000_57900000_message_20.csv`) and the order book state CSV file.
+* **Data Preprocessing**: The CSV files were preprocessed using a Python script to filter, validate, and serialize the tick events into a compact binary format (`data/aapl_output.bin`) containing exactly 492,059 messages.
+* **Execution & Streaming**: The OCaml simulator memory-maps the preprocessed `data/aapl_output.bin` file and streams the messages sequentially into the purely functional limit order book state.
+* **Performance Measurement**: We measure performance using the standard Unix `time` utility. The primary metric is **User CPU Time** (the time the CPU spent executing the simulator's user-space code). This isolates the actual logic computation (matching engine traversals, cancellations, and map lookups) from system level overheads like disk I/O or virtual memory mapping.
 
 | Metric | Python $\to$ OCaml (Native) | OLD Rocq $\to$ OCaml (Unoptimized) | RECORD-Optimized Rocq $\to$ OCaml | FINAL Map-Delegated & $O(S)$ Queue |
 | :--- | :--- | :--- | :--- | :--- |
