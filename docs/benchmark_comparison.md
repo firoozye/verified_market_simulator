@@ -17,21 +17,22 @@ This document compares the performance and design of the four market simulator v
 | **Key Comparison Method** | Unboxed machine integers | Boxed comparison variants | Boxed comparison variants | **Unboxed machine integers** |
 | **Queue Cancellation Complexity** | $O(S)$ (Stops early, incorrect positions) | $O(K)$ (Traverses entire queue to shift) | $O(K)$ (Traverses entire queue to shift) | **$O(S)$ (Stops early, correct positions)** |
 
-## Analysis of the Variants
+## Core Architectural Analysis & Bottlenecks
 
-### 1. Python-to-OCaml (Native)
-* **Performance**: 0.60 seconds.
-* **Details**: This version was translated from Python by an LLM. It runs extremely fast because it omits the correct order queue position tracking on cancellations. When an order is canceled, it simply deletes it from the list without updating the absolute queue positions of the subsequent orders in that level. This makes it fast but mathematically incorrect, meaning trading strategies using it will receive stale, incorrect queue positions.
+### 1. The Record Mapping Wrapper Overhead
+In the OLD unoptimized Rocq-to-OCaml version, Coq's logical records were extracted as tuple-like representations. To interface them with the native OCaml types, [market_book.ml](../simulator/lib/market_book.ml) had to translate every record on every step (`Int64.to_int` / `of_int`), causing significant boxing and allocation overhead.
+In the RECORD-Optimized version, we linked Coq's logical records directly to [models.ml](../simulator/lib/models.ml) record fields via inline constant extraction in [Extraction.v](../simulator/proofs/Extraction.v). This completely bypassed the translation wrapper layer, but performance remained flat (~1.6s) because runtime was dominated by tree operations and list traversals.
 
-### 2. OLD Rocq-to-OCaml (Unoptimized)
-* **Performance**: 1.57 seconds.
-* **Details**: This is the first extracted version. It performs record type translations on every message step to bridge the extracted Coq record representations with the native OCaml ones, adding significant boxing and type translation overhead. It also uses Coq's default `FSets.FMapAVL` functor and Peano `nat` numbers for AVL tree node heights, causing heavy allocation overhead.
+### 2. Functor Generative Types & AVL Trees
+In the verified versions, bids and asks were represented using Coq's `FSets.FMapAVL` library.
+* **Peano Height Representation**: Coq's AVL trees represent node heights using Peano natural numbers (`nat`). In OCaml, this is extracted as a nested variant (`O` or `S of nat`), meaning every tree balance check performed recursive allocations and traversals of height chains.
+* **Generative Type Incompatibility**: Coq extracts module functor instantiations locally (e.g. `module OrderMap = Make(Z_as_OT)`). In OCaml, these generative functor applications create fresh, incompatible types. This prevented direct compilation with the standard OCaml types in the strategy layer.
+* **Solution**: We delegated the map types and primitives in [Extraction.v](../simulator/proofs/Extraction.v) directly to standard OCaml `Map` structures in [models.ml](../simulator/lib/models.ml), resolving type conflicts and leveraging optimized native arrays/heights.
 
-### 3. RECORD-Optimized Rocq-to-OCaml
-* **Performance**: 1.60 seconds.
-* **Details**: In this version, we qualified and inlined all record constructors and projections in [Extraction.v](file:///home/firoozye/cluster_storage_active/dev/The-Verified-Market-Simulator/simulator/proofs/Extraction.v) to link Coq's logical records directly to [models.ml](file:///home/firoozye/cluster_storage_active/dev/The-Verified-Market-Simulator/simulator/lib/models.ml) types. While this completely eliminated the record translation wrappers in [market_book.ml](file:///home/firoozye/cluster_storage_active/dev/The-Verified-Market-Simulator/simulator/lib/market_book.ml), performance remained flat because the execution was dominated by AVL tree search traversals and recursive list shifting.
+### 3. Boxed Comparisons
+Every traversal of the bids/asks AVL tree invoked comparison functions that returned Coq's `comparison` inductive variant (`Lt`, `Eq`, or `Gt`). This allocated a fresh variant tag on the heap at every tree level during search, insertion, and deletion, creating high GC allocation pressure. We mapped `comparison` directly to native unboxed integers (`-1`/`0`/`1`) to compile comparisons down to CPU register matches.
 
-### 4. FINAL Map-Delegated & $O(S)$ Queue
-* **Performance**: 0.84 seconds.
-* **Details**: Our final optimized version. We mapped Coq's `OrderMap` and `PriceMap` AVL trees directly to standard OCaml `Map` modules in [models.ml](file:///home/firoozye/cluster_storage_active/dev/The-Verified-Market-Simulator/simulator/lib/models.ml) and standard list helpers to `List` in [Extraction.v](file:///home/firoozye/cluster_storage_active/dev/The-Verified-Market-Simulator/simulator/proofs/Extraction.v). 
-* Furthermore, we mapped the liquidity reduction logic to an optimized $O(S)$ queue-shifting traversal. It calculates the correct queue positions of remaining orders on the fly based on preceding sizes, enabling us to slice out target orders and terminate traversal early in $O(1)$ additional time without having to shift any list elements. This yields a **1.8x speedup** over the record-optimized version while retaining 100% correct, verified behavior.
+### 4. Queue Position Shifting Complexity
+* **The Bug in Native**: The native OCaml simulator is extremely fast because it omits correct queue position tracking. On cancellations, it simply splices the target order out of the list and does not update the position indices of subsequent orders. Strategies querying their queue positions will receive incorrect, stale values.
+* **The Shift Bottleneck in Verified**: The verified engine in [MarketBook.v](../simulator/proofs/MarketBook.v) correctly updates the queue positions of all orders behind the canceled one. The unoptimized code traversed the entire length of the queue $K$ (averaging 221 orders per level) to apply this shifting.
+* **The $O(S)$ Traversal Solution**: We mapped the queue reduction algorithm to OCaml in [models.ml](../simulator/lib/models.ml). It traverses the queue from the front, summing sizes on the fly to compute the target order's correct position. When the target is found, it slices it out and appends the rest of the queue in $O(1)$ time using `List.rev_append`, terminating early in $O(S)$ time (where $S$ is the index of the order, typically near the front). This eliminated the shifting loop overhead while maintaining correct positions.
