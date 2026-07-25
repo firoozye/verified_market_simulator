@@ -48,3 +48,6 @@ type queue_position_delta = {
   delta : int;
   start_queue_position : int;
 }
+
+module OrderMap = Map.Make(OrderId)
+module PriceMap = Map.Make(Price)

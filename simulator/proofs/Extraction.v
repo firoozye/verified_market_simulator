@@ -42,5 +42,26 @@ Extract Inlined Constant Z.leb => "(<=)".
 Extract Inlined Constant Z.ltb => "(<)".
 Extract Inlined Constant Z.geb => "(>=)".
 Extract Inlined Constant Z.gtb => "(>)".
-Extract Inlined Constant Z.compare => "(fun x y -> if x = y then Eq else if x < y then Lt else Gt)".
+Extract Inductive comparison => "int" [ "0" "(-1)" "1" ].
+Extract Inlined Constant Z.compare => "(fun x y -> if x = y then 0 else if x < y then -1 else 1)".
+Extract Inlined Constant Pos.compare => "(fun x y -> if x = y then 0 else if x < y then -1 else 1)".
+Extract Inlined Constant Pos.compare_cont => "(fun c x y -> if x = y then c else if x < y then -1 else 1)".
+
+Extract Constant MarketBook.OrderMap.find => "Models.OrderMap.find_opt".
+Extract Constant MarketBook.OrderMap.add => "Models.OrderMap.add".
+Extract Constant MarketBook.OrderMap.remove => "Models.OrderMap.remove".
+Extract Constant MarketBook.OrderMap.empty => "Models.OrderMap.empty".
+Extract Constant MarketBook.OrderMap.t "'a" => "Models.OrderMap.t".
+
+Extract Constant MarketBook.PriceMap.find => "Models.PriceMap.find_opt".
+Extract Constant MarketBook.PriceMap.add => "Models.PriceMap.add".
+Extract Constant MarketBook.PriceMap.remove => "Models.PriceMap.remove".
+Extract Constant MarketBook.PriceMap.empty => "Models.PriceMap.empty".
+Extract Constant MarketBook.PriceMap.elements => "Models.PriceMap.bindings".
+Extract Constant MarketBook.PriceMap.t "'a" => "Models.PriceMap.t".
+
+Extract Inlined Constant rev => "List.rev".
+Extract Inlined Constant app => "List.append".
+Extract Inlined Constant map => "List.map".
+
 Extraction "market_book_extracted.ml" empty get_next_queue_position process_message get_top_n_levels.
