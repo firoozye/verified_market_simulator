@@ -1,9 +1,9 @@
-From Stdlib Require Export ZArith.
-From Stdlib Require Export String.
-From Stdlib Require Export List.
-From Stdlib Require Export FSets.FMapAVL.
-From Stdlib Require Export FSets.FMapFacts.
-From Stdlib Require Export Structures.OrderedTypeEx.
+From Coq Require Export ZArith.
+From Coq Require Export String.
+From Coq Require Export List.
+From Coq Require Export FSets.FMapAVL.
+From Coq Require Export FSets.FMapFacts.
+From Coq Require Export Structures.OrderedTypeEx.
 
 Require Import Models.
 

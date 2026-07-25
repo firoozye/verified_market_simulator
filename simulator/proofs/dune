@@ -13,4 +13,5 @@
 (library
  (name extracted_proofs)
  (flags (:standard -w -39))
+ (libraries simulator_models)
  (modules market_book_extracted))

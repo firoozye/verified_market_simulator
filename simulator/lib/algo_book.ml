@@ -6,7 +6,7 @@ type algo_order = {
   price : Price.t;
   direction : side;
   filled_size : Size.t;
-  queue_position : int64;
+  queue_position : int;
 }
 
 type algo_order_queue = algo_order list
@@ -16,15 +16,15 @@ module PriceMap = Map.Make(Price)
 type t = {
   bids : algo_order_queue PriceMap.t;
   asks : algo_order_queue PriceMap.t;
-  pnl : int64;
-  position : int64;
+  pnl : int;
+  position : int;
 }
 
 let empty = {
   bids = PriceMap.empty;
   asks = PriceMap.empty;
-  pnl = 0L;
-  position = 0L;
+  pnl = 0;
+  position = 0;
 }
 
 let rec insert_sorted (o: algo_order) = function
@@ -41,7 +41,7 @@ let add_new_message book msg queue_position =
     size = msg.order.size;
     price = msg.order.price;
     direction = msg.direction;
-    filled_size = 0L;
+    filled_size = 0;
     queue_position;
   } in
   match msg.direction with
@@ -58,7 +58,7 @@ let apply_queue_position_delta book (delta: queue_position_delta) =
   let update_queue q =
     List.map (fun o ->
       if o.queue_position >= delta.start_queue_position then
-        let new_pos = max delta.start_queue_position (Int64.add o.queue_position delta.delta) in
+        let new_pos = max delta.start_queue_position (o.queue_position + delta.delta) in
         { o with queue_position = new_pos }
       else
         o
@@ -78,8 +78,8 @@ let cancel_order book msg =
   let update_queue q =
     List.filter_map (fun o ->
       if o.id = msg.order.id then
-        let new_size = max 0L (Int64.sub (Int64.sub o.size o.filled_size) msg.order.size) in
-        if new_size > 0L then Some { o with size = Int64.add o.filled_size new_size } else None
+        let new_size = max 0 ((o.size - o.filled_size) - msg.order.size) in
+        if new_size > 0 then Some { o with size = o.filled_size + new_size } else None
       else
         Some o
     ) q
@@ -117,12 +117,12 @@ type historical_order_execution = {
   direction : side;
   price : Price.t;
   executed_size : Size.t;
-  queue_position : int64;
+  queue_position : int;
 }
 
 let match_with_market_execution book (exec: historical_order_execution) =
   let exec_start = exec.queue_position in
-  let exec_end = Int64.add exec_start exec.executed_size in
+  let exec_end = exec_start + exec.executed_size in
   
   let target_map = match exec.direction with Sell -> book.asks | Buy -> book.bids in
   match PriceMap.find_opt exec.price target_map with
@@ -132,15 +132,15 @@ let match_with_market_execution book (exec: historical_order_execution) =
         match q with
         | [] -> (List.rev acc_q, List.rev acc_reports, new_pnl, new_pos)
         | o :: rest ->
-            let algo_remaining = Int64.sub o.size o.filled_size in
+            let algo_remaining = o.size - o.filled_size in
             let algo_start = o.queue_position in
-            let algo_end = Int64.add algo_start algo_remaining in
+            let algo_end = algo_start + algo_remaining in
             
-            let overlap_qty = max 0L (Int64.sub (min exec_end algo_end) (max exec_start algo_start)) in
-            if overlap_qty > 0L && used_size < exec.executed_size then
-              let fill_qty = min overlap_qty (Int64.sub exec.executed_size used_size) in
-              let new_filled_size = Int64.add o.filled_size fill_qty in
-              let new_used_size = Int64.add used_size fill_qty in
+            let overlap_qty = max 0 ((min exec_end algo_end) - (max exec_start algo_start)) in
+            if overlap_qty > 0 && used_size < exec.executed_size then
+              let fill_qty = min overlap_qty (exec.executed_size - used_size) in
+              let new_filled_size = o.filled_size + fill_qty in
+              let new_used_size = used_size + fill_qty in
               
               let report = {
                 order_id = o.id;
@@ -150,12 +150,12 @@ let match_with_market_execution book (exec: historical_order_execution) =
               } in
               
               let (pos_delta, pnl_delta) = match exec.direction with
-                | Buy -> (fill_qty, Int64.mul (Int64.neg fill_qty) exec.price)
-                | Sell -> (Int64.neg fill_qty, Int64.mul fill_qty exec.price)
+                | Buy -> (fill_qty, ~-fill_qty * exec.price)
+                | Sell -> (~-fill_qty, fill_qty * exec.price)
               in
               
-              let next_pnl = Int64.add new_pnl pnl_delta in
-              let next_pos = Int64.add new_pos pos_delta in
+              let next_pnl = new_pnl + pnl_delta in
+              let next_pos = new_pos + pos_delta in
               
               if new_filled_size < o.size then
                 let new_o = { o with filled_size = new_filled_size } in
@@ -165,7 +165,7 @@ let match_with_market_execution book (exec: historical_order_execution) =
             else
               process_queue rest used_size acc_reports (o :: acc_q) new_pnl new_pos
       in
-      let (new_q, reports, new_pnl, new_pos) = process_queue q 0L [] [] book.pnl book.position in
+      let (new_q, reports, new_pnl, new_pos) = process_queue q 0 [] [] book.pnl book.position in
       let new_target_map =
         if new_q = [] then PriceMap.remove exec.price target_map
         else PriceMap.add exec.price new_q target_map

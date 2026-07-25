@@ -1,6 +1,6 @@
-module OrderId = Int64
-module Price = Int64
-module Size = Int64
+module OrderId = Int
+module Price = Int
+module Size = Int
 
 type side = Buy | Sell
 
@@ -38,13 +38,13 @@ type order = {
 type message = {
   event_type : event_type;
   direction : side;
-  time_ns : int64;
+  time_ns : int;
   order : order;
 }
 
 type queue_position_delta = {
   side : side;
   price : Price.t;
-  delta : int64;
-  start_queue_position : int64;
+  delta : int;
+  start_queue_position : int;
 }

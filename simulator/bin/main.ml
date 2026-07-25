@@ -7,9 +7,7 @@ let read_int64_le buf offset =
   Bytes.get_int64_le scratch_buf 0
 
 let read_uint64_le buf offset =
-  (* In OCaml, int64 is signed, but it will hold the 64 bits perfectly *)
   read_int64_le buf offset
-
 
 let read_uint32_le buf offset =
   for i = 0 to 3 do
@@ -24,7 +22,15 @@ let read_int8 buf offset =
   let b = Char.code buf.{offset} in
   if b > 127 then b - 256 else b
 
-open Simulator_lib.Models
+let int_of_int64_safe (v : int64) : int =
+  let min_int_64 = Int64.of_int min_int in
+  let max_int_64 = Int64.of_int max_int in
+  if v < min_int_64 || v > max_int_64 then
+    failwith "LOBSTER value overflowed OCaml 63-bit native int"
+  else
+    Int64.to_int v
+
+open Models
 open Simulator_lib
 
 let process_file path verify_path_opt strategy_cmd_opt =
@@ -39,8 +45,8 @@ let process_file path verify_path_opt strategy_cmd_opt =
   if magic <> "TVMS" then failwith "Invalid magic bytes";
   
   let version = read_uint8 buf 4 in
-  let epoch = read_uint64_le buf 5 in
-  Printf.printf "Header OK! Version: %d, Midnight Epoch: %Ld\n" version epoch;
+  let epoch = read_uint64_le buf 5 |> int_of_int64_safe in
+  Printf.printf "Header OK! Version: %d, Midnight Epoch: %d\n" version epoch;
   
   let offset = ref 13 in
   
@@ -51,10 +57,10 @@ let process_file path verify_path_opt strategy_cmd_opt =
   let rec read_initial_orders acc count dir offset =
     if count = 0 then (acc, offset)
     else
-      let id = read_uint64_le buf offset in
-      let sz = read_uint64_le buf (offset + 8) in
-      let price = read_int64_le buf (offset + 16) in
-      let msg = { event_type = Submit; direction = dir; time_ns = 0L; order = { id; size = sz; price } } in
+      let id = read_uint64_le buf offset |> int_of_int64_safe in
+      let sz = read_uint64_le buf (offset + 8) |> int_of_int64_safe in
+      let price = read_int64_le buf (offset + 16) |> int_of_int64_safe in
+      let msg = { event_type = Submit; direction = dir; time_ns = 0; order = { id; size = sz; price } } in
       let new_acc = Market_book.process_initial_order acc msg in
       read_initial_orders new_acc (count - 1) dir (offset + 24)
   in
@@ -100,17 +106,17 @@ let process_file path verify_path_opt strategy_cmd_opt =
         (Some ic, Some oc)
   in
   let current_fills = ref [] in
-  let next_wakeup_time = ref 0L in
-  let wakeup_interval = 1_000_000_000L (* 1 second interval *) in
+  let next_wakeup_time = ref 0 in
+  let wakeup_interval = 1_000_000_000 in (* 1 second interval *)
 
   while !offset + 34 <= size do
     let cur = !offset in
     let ev_type_int = read_uint8 buf cur in
     let dir_int = read_int8 buf (cur + 1) in
-    let time_ns = read_uint64_le buf (cur + 2) in
-    let id = read_uint64_le buf (cur + 10) in
-    let sz = read_uint64_le buf (cur + 18) in
-    let price = read_int64_le buf (cur + 26) in
+    let time_ns = read_uint64_le buf (cur + 2) |> int_of_int64_safe in
+    let id = read_uint64_le buf (cur + 10) |> int_of_int64_safe in
+    let sz = read_uint64_le buf (cur + 18) |> int_of_int64_safe in
+    let price = read_int64_le buf (cur + 26) |> int_of_int64_safe in
     
     let msg = {
       event_type = event_type_of_int ev_type_int;
@@ -119,7 +125,7 @@ let process_file path verify_path_opt strategy_cmd_opt =
       order = { id; size = sz; price }
     } in
     
-    if !next_wakeup_time = 0L then next_wakeup_time := time_ns;
+    if !next_wakeup_time = 0 then next_wakeup_time := time_ns;
 
     if time_ns >= !next_wakeup_time then begin
        (match strategy_ch_in, strategy_ch_out with
@@ -140,8 +146,8 @@ let process_file path verify_path_opt strategy_cmd_opt =
                end
              with End_of_file -> ());
         | _ -> ());
-       next_wakeup_time := Int64.add !next_wakeup_time wakeup_interval;
-       if !next_wakeup_time <= time_ns then next_wakeup_time := Int64.add time_ns wakeup_interval
+       next_wakeup_time := !next_wakeup_time + wakeup_interval;
+       if !next_wakeup_time <= time_ns then next_wakeup_time := time_ns + wakeup_interval
     end;
 
     let (next_eb, market_fills) = Execution_book.process_new_market_message !current_eb msg in
@@ -153,8 +159,8 @@ let process_file path verify_path_opt strategy_cmd_opt =
      | Some v_buf ->
          let rec try_verify () =
            if !verify_offset + 336 <= verify_size then begin
-             let target_time = read_int64_le v_buf !verify_offset in
-             let target_id = read_int64_le v_buf (!verify_offset + 8) in
+             let target_time = read_int64_le v_buf !verify_offset |> int_of_int64_safe in
+             let target_id = read_int64_le v_buf (!verify_offset + 8) |> int_of_int64_safe in
              if target_time < time_ns then begin
                (* Verification track fell behind (e.g. skipped event like Event 5 or cross trade) *)
                verify_offset := !verify_offset + 336;
@@ -166,12 +172,12 @@ let process_file path verify_path_opt strategy_cmd_opt =
                let rec compare_levels idx actual_list =
                  if idx >= 40 then ()
                  else
-                   let expected = read_int64_le v_buf (!verify_offset + 16 + (idx * 8)) in
-                   let actual = match actual_list with hd :: _ -> hd | [] -> 0L in
+                   let expected = read_int64_le v_buf (!verify_offset + 16 + (idx * 8)) |> int_of_int64_safe in
+                   let actual = match actual_list with hd :: _ -> hd | [] -> 0 in
                    let is_match =
                      expected = actual ||
-                     (expected = 9999999999L && actual = 0L) ||
-                     (expected = -9999999999L && actual = 0L)
+                     (expected = 9999999999 && actual = 0) ||
+                     (expected = -9999999999 && actual = 0)
                    in
                    if not is_match then begin
                      incr discrepancies;
@@ -183,7 +189,7 @@ let process_file path verify_path_opt strategy_cmd_opt =
                        | 3 -> "Bid Size"
                        | _ -> ""
                      in
-                     Printf.fprintf out_ch "%Ld,%Ld,%d,%s,%Ld,%Ld\n" time_ns id level_num type_str expected actual
+                     Printf.fprintf out_ch "%d,%d,%d,%s,%d,%d\n" time_ns id level_num type_str expected actual
                    end;
                    let next_actual = match actual_list with _ :: tl -> tl | [] -> [] in
                    compare_levels (idx + 1) next_actual
@@ -210,13 +216,13 @@ let process_file path verify_path_opt strategy_cmd_opt =
   let pnl = !current_eb.algo_book.pnl in
   let pos = !current_eb.algo_book.position in
   Printf.printf "=== Strategy Performance ===\n";
-  Printf.printf "Final Realized PnL: %.2f USD\n" (Int64.to_float pnl /. 10000.0);
-  Printf.printf "Final Position: %Ld shares\n" pos;
+  Printf.printf "Final Realized PnL: %.2f USD\n" (float_of_int pnl /. 10000.0);
+  Printf.printf "Final Position: %d shares\n" pos;
   Printf.printf "============================\n";
   
   let final_levels = Market_book.get_top_n_levels !current_eb.market_book 10 in
   let snapshot_out = open_out "data/ocaml_test_book.csv" in
-  let str_levels = List.map Int64.to_string final_levels in
+  let str_levels = List.map string_of_int final_levels in
   Printf.fprintf snapshot_out "%s\n" (String.concat "," str_levels);
   close_out snapshot_out;
 

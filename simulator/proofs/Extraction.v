@@ -1,12 +1,36 @@
-From Stdlib Require Export Extraction.
-From Stdlib Require Export ExtrOcamlBasic.
-From Stdlib Require Export ExtrOcamlZInt.
-From Stdlib Require Export ExtrOcamlNatInt.
+From Coq Require Export Extraction.
+From Coq Require Export ExtrOcamlBasic.
+From Coq Require Export ExtrOcamlZInt.
+From Coq Require Export ExtrOcamlNatInt.
 
 Require Import Models.
 Require Import MarketBook.
 
 Extraction Language OCaml.
+
+Extract Inductive Models.side => "Models.side" [ "Models.Buy" "Models.Sell" ].
+Extract Inductive Models.event_type => "Models.event_type" [
+  "Models.Unknown" "Models.Submit" "Models.Cancel" "Models.Delete"
+  "Models.ExecuteVisible" "Models.ExecuteHidden" "Models.CrossTrade" "Models.TradingHalt"
+].
+
+Extract Inductive Models.order => "Models.order" [ "(fun (id, size, price) -> ({ Models.id = id; size = size; price = price } : Models.order))" ].
+Extract Constant Models.id => "(fun (r : Models.order) -> r.id)".
+Extract Constant Models.size => "(fun (r : Models.order) -> r.size)".
+Extract Constant Models.price => "(fun (r : Models.order) -> r.price)".
+
+Extract Inductive Models.message => "Models.message" [ "(fun (event_type, direction, time_ns, order) -> ({ Models.event_type = event_type; direction = direction; time_ns = time_ns; order = order } : Models.message))" ].
+Extract Constant Models.event_type_val => "(fun (r : Models.message) -> r.event_type)".
+Extract Constant Models.direction => "(fun (r : Models.message) -> r.direction)".
+Extract Constant Models.time_ns => "(fun (r : Models.message) -> r.time_ns)".
+Extract Constant Models.order_val => "(fun (r : Models.message) -> r.order)".
+
+Extract Inductive Models.queue_position_delta => "Models.queue_position_delta" [ "(fun (side, price, delta, start_queue_position) -> ({ Models.side = side; price = price; delta = delta; start_queue_position = start_queue_position } : Models.queue_position_delta))" ].
+Extract Constant Models.delta_side => "(fun (r : Models.queue_position_delta) -> r.side)".
+Extract Constant Models.delta_price => "(fun (r : Models.queue_position_delta) -> r.price)".
+Extract Constant Models.delta_val => "(fun (r : Models.queue_position_delta) -> r.delta)".
+Extract Constant Models.start_queue_position => "(fun (r : Models.queue_position_delta) -> r.start_queue_position)".
+
 Extract Inlined Constant Z.add => "(+)".
 Extract Inlined Constant Z.sub => "(-)".
 Extract Inlined Constant Z.mul => "( * )".
