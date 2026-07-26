@@ -11,6 +11,35 @@ logging.basicConfig(
     level=logging.INFO, stream=sys.stderr, format="%(levelname)s - %(message)s"
 )
 
+class SplineBound:
+    def __init__(self, points):
+        """
+        points: List of (x, y) coordinates sorted by x ascending.
+        x represents price deviation, y represents position limits.
+        """
+        self.points = sorted(points, key=lambda p: p[0])
+
+    def evaluate(self, deviation):
+        if not self.points:
+            return 0.0
+        
+        # Clamp to bounds if out of range
+        if deviation <= self.points[0][0]:
+            return self.points[0][1]
+        if deviation >= self.points[-1][0]:
+            return self.points[-1][1]
+        
+        # Perform linear spline interpolation
+        for i in range(len(self.points) - 1):
+            x0, y0 = self.points[i]
+            x1, y1 = self.points[i+1]
+            if x0 <= deviation <= x1:
+                if x1 == x0:
+                    return y0
+                t = (deviation - x0) / (x1 - x0)
+                return y0 + t * (y1 - y0)
+        return 0.0
+
 class BarEwmaMeanReversionStrategy:
     def __init__(self, mode="high", bar_sec=20, half_life_min=3.0):
         # Configurable parameters
@@ -18,7 +47,7 @@ class BarEwmaMeanReversionStrategy:
         self.bar_sec = bar_sec
         self.half_life_min = half_life_min
         
-        # Calculate alpha from half-life: alpha = 1 - 0.5 ** (bar_sec / (half_life_min * 60))
+        # Calculate alpha from half-life
         half_life_sec = half_life_min * 60.0
         n_half = half_life_sec / bar_sec
         self.alpha = 1.0 - (0.5 ** (1.0 / n_half))
@@ -26,13 +55,16 @@ class BarEwmaMeanReversionStrategy:
         self.bar_close_history = []
         self.variance_window = 30
         
-        # Risk aversion and position limits
+        # Position boundaries (M_L, M_S) and risk aversion (gamma)
         if mode == "high":
             self.risk_aversion = 0.02
             self.max_position = 1000
         else:
             self.risk_aversion = 0.10
             self.max_position = 200
+
+        # Corridor buffer (shares) to prevent chattering/over-trading
+        self.corridor_buffer = 50
 
         # State tracking
         self.ewma_price = None
@@ -114,47 +146,79 @@ class BarEwmaMeanReversionStrategy:
 
         actions = []
 
-        # Execute mean-reversion logic
+        # Execute dynamic inventory bounds logic
         if self.ewma_price is not None and len(self.bar_close_history) > 2:
             deviation = mid_price - self.ewma_price
             mean = sum(self.bar_close_history) / len(self.bar_close_history)
             variance = sum((x - mean) ** 2 for x in self.bar_close_history) / len(self.bar_close_history)
             variance = max(100.0, variance)
 
-            # target position = -deviation / (risk_aversion * variance)
-            target_pos = -deviation / (self.risk_aversion * variance)
-            
-            # Multiply to scale standard stock volumes
-            target_pos = int(target_pos * 800)
-            target_pos = max(-self.max_position, min(self.max_position, target_pos))
+            # Dynamic knot points: x_long = -M_L * gamma * sigma^2, x_short = M_S * gamma * sigma^2
+            # Scaling price units: standard deviation is in LOBSTER format (scale down for ratio)
+            x_long = -self.max_position * self.risk_aversion * (variance / 1000.0)
+            x_short = self.max_position * self.risk_aversion * (variance / 1000.0)
 
-            # Spread width filter
+            # Enforce non-degenerate knots
+            if x_long >= x_short:
+                x_long = -100.0
+                x_short = 100.0
+
+            # Define center target position Q(x)
+            # Upper bound: Q_upper(x) = min(max_position, Q(x) + corridor_buffer)
+            upper_points = [
+                (-1000000.0, self.max_position),
+                (x_long, self.max_position),
+                (0.0, self.corridor_buffer),
+                (x_short, -self.max_position + self.corridor_buffer),
+                (1000000.0, -self.max_position + self.corridor_buffer)
+            ]
+            upper_curve = SplineBound(upper_points)
+
+            # Lower bound: Q_lower(x) = max(-max_position, Q(x) - corridor_buffer)
+            lower_points = [
+                (-1000000.0, self.max_position - self.corridor_buffer),
+                (x_long, self.max_position - self.corridor_buffer),
+                (0.0, -self.corridor_buffer),
+                (x_short, -self.max_position),
+                (1000000.0, -self.max_position)
+            ]
+            lower_curve = SplineBound(lower_points)
+
+            # Evaluate bounds
+            q_upper = upper_curve.evaluate(deviation)
+            q_lower = lower_curve.evaluate(deviation)
+
+            # Half-width spread filter
             half_width = (best_ask - best_bid) // 2
+            
             if abs(deviation) > half_width:
-                order_size = target_pos - position
-                
-                # Trade more actively with a threshold of 5 shares
-                if order_size > 5 and position < self.max_position:
-                    actions.append({
-                        "action": "SUBMIT",
-                        "direction": "BUY",
-                        "price": best_ask,
-                        "size": min(100, order_size),
-                        "order_id": self.next_order_id
-                    })
-                    self.active_orders[self.next_order_id] = "BUY"
-                    self.next_order_id += 1
-                    
-                elif order_size < -5 and position > -self.max_position:
-                    actions.append({
-                        "action": "SUBMIT",
-                        "direction": "SELL",
-                        "price": best_bid,
-                        "size": min(100, abs(order_size)),
-                        "order_id": self.next_order_id
-                    })
-                    self.active_orders[self.next_order_id] = "SELL"
-                    self.next_order_id += 1
+                # Under-exposed: position is below lower bound corridor. MUST BUY.
+                if position < q_lower:
+                    order_size = int(q_lower - position)
+                    if order_size > 5:
+                        actions.append({
+                            "action": "SUBMIT",
+                            "direction": "BUY",
+                            "price": best_ask,
+                            "size": min(100, order_size),
+                            "order_id": self.next_order_id
+                        })
+                        self.active_orders[self.next_order_id] = "BUY"
+                        self.next_order_id += 1
+
+                # Over-exposed: position is above upper bound corridor. MUST SELL.
+                elif position > q_upper:
+                    order_size = int(position - q_upper)
+                    if order_size > 5:
+                        actions.append({
+                            "action": "SUBMIT",
+                            "direction": "SELL",
+                            "price": best_bid,
+                            "size": min(100, order_size),
+                            "order_id": self.next_order_id
+                        })
+                        self.active_orders[self.next_order_id] = "SELL"
+                        self.next_order_id += 1
 
         return actions
 
@@ -165,7 +229,7 @@ class BarEwmaMeanReversionStrategy:
             pass
 
 def main():
-    parser = argparse.ArgumentParser(description="Binary EWMA Strategy")
+    parser = argparse.ArgumentParser(description="Binary EWMA Strategy with Dynamic Inventory Bounds")
     parser.add_argument("mode", choices=["high", "low"], default="high", help="Strategy allocation mode")
     parser.add_argument("--bar-sec", type=int, default=20, help="Bar size in seconds")
     parser.add_argument("--half-life-min", type=float, default=3.0, help="EWMA half-life in minutes")
