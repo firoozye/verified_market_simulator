@@ -69,19 +69,20 @@ let read_action_chan ic =
   }
 
 let write_state_bin oc time_ns msg best_bid best_bid_vol best_ask best_ask_vol position pnl =
-  let buf = Bytes.create 82 in
-  Bytes.set_uint8 buf 0 (int_of_event_type msg.event_type);
-  Bytes.set_int8 buf 1 (int_of_side msg.direction);
-  Bytes.set_int64_le buf 2 (Int64.of_int time_ns);
-  Bytes.set_int64_le buf 10 (Int64.of_int msg.order.id);
-  Bytes.set_int64_le buf 18 (Int64.of_int msg.order.size);
-  Bytes.set_int64_le buf 26 (Int64.of_int msg.order.price);
-  Bytes.set_int64_le buf 34 (Int64.of_int best_bid);
-  Bytes.set_int64_le buf 42 (Int64.of_int best_bid_vol);
-  Bytes.set_int64_le buf 50 (Int64.of_int best_ask);
-  Bytes.set_int64_le buf 58 (Int64.of_int best_ask_vol);
-  Bytes.set_int64_le buf 66 (Int64.of_int position);
-  Bytes.set_int64_le buf 74 (Int64.of_int pnl);
+  let buf = Backtest_utils.pack_state_bin
+    (int_of_event_type msg.event_type)
+    (int_of_side msg.direction)
+    time_ns
+    msg.order.id
+    msg.order.size
+    msg.order.price
+    best_bid
+    best_bid_vol
+    best_ask
+    best_ask_vol
+    position
+    pnl
+  in
   output_bytes oc buf;
   flush oc
 
@@ -91,11 +92,7 @@ let write_fills_bin oc fills =
   Bytes.set_int32_le count_buf 0 (Int32.of_int num_fills);
   output_bytes oc count_buf;
   List.iter (fun (report : Algo_book.executed_order_report) ->
-    let buf = Bytes.create 25 in
-    Bytes.set_uint8 buf 0 (if report.is_fully_filled then 1 else 0);
-    Bytes.set_int64_le buf 1 (Int64.of_int report.order_id);
-    Bytes.set_int64_le buf 9 (Int64.of_int report.filled_size);
-    Bytes.set_int64_le buf 17 (Int64.of_int report.price);
+    let buf = Backtest_utils.pack_fill_bin report.is_fully_filled report.order_id report.filled_size report.price in
     output_bytes oc buf
   ) fills;
   flush oc
@@ -174,15 +171,11 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
   
   (match stride_idx_opt, stride_cnt_opt with
    | Some idx, Some cnt ->
-       let total_dur = last_time - first_time in
-       let stride_len = total_dur / cnt in
-       let start_t = first_time + ((idx - 1) * stride_len) in
-       let end_t = start_t + stride_len in
-       let warmup_t = start_t - (warmup_seconds * 1_000_000_000) in
-       stride_start_time := start_t;
-       stride_end_time := end_t;
-       warmup_start_time := warmup_t;
-       Printf.printf "Stride %d/%d: Warmup from %d, Active %d to %d\n" idx cnt warmup_t start_t end_t
+       let (w_t, s_t, e_t) = Backtest_utils.calculate_stride_bounds first_time last_time idx cnt warmup_seconds in
+       stride_start_time := s_t;
+       stride_end_time := e_t;
+       warmup_start_time := w_t;
+       Printf.printf "Stride %d/%d: Warmup from %d, Active %d to %d\n" idx cnt w_t s_t e_t
    | _ -> ());
 
   let find_message_index_for_time target_time =

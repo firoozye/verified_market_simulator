@@ -6,4 +6,4 @@
 (library
  (name simulator_lib)
  (libraries yojson extracted_proofs simulator_models)
- (modules algo_book execution_book io market_book))
+ (modules algo_book execution_book io market_book backtest_utils))
