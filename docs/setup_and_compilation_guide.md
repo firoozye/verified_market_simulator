@@ -160,16 +160,15 @@ Initialize Git LFS inside the project directory:
 git lfs install
 ```
 
-### Step 5.3: Track Large File Extensions
-Configure Git LFS to track files with specific extensions (e.g. `.bin` and `.7z`):
+### Step 5.3: Track Specific Large Files
+Configure Git LFS to track only the specific public sample binary dataset (preventing tracking of other proprietary binary files in the `data/` directory):
 ```bash
-git lfs track "*.bin"
-git lfs track "*.7z"
+git lfs track "data/amzn_sample.bin"
 ```
 This updates the `.gitattributes` file. You must add and commit `.gitattributes` to the repository:
 ```bash
 git add .gitattributes
-git commit -m "Configure Git LFS to track binary datasets"
+git commit -m "Configure Git LFS to track amzn_sample.bin"
 ```
 
 ### Step 5.4: Adding and Pushing Large Files
