@@ -60,6 +60,9 @@ class BarEwmaMeanReversionStrategy:
 
         best_bid = bids[0][0]
         best_ask = asks[0][0]
+        if best_bid == 0 or best_ask == 0:
+            return []
+
         mid_price = (best_bid + best_ask) // 2
 
         # Clean up active orders based on fills
