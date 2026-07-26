@@ -3,6 +3,8 @@ import logging
 import sys
 import os
 import struct
+import argparse
+import math
 
 # Set up logging to stderr so it doesn't interfere with stdout JSON pipe
 logging.basicConfig(
@@ -10,19 +12,26 @@ logging.basicConfig(
 )
 
 class BarEwmaMeanReversionStrategy:
-    def __init__(self, mode="high"):
-        # 1-minute bar size in nanoseconds
-        self.bar_duration_ns = 60_000_000_000
-        self.alpha = 0.1
-        self.bar_close_history = []
-        self.variance_window = 100
+    def __init__(self, mode="high", bar_sec=20, half_life_min=3.0):
+        # Configurable parameters
+        self.bar_duration_ns = bar_sec * 1_000_000_000
+        self.bar_sec = bar_sec
+        self.half_life_min = half_life_min
         
-        # Risk aversion (lambda) and position limits (q_max) for high vs low allocation
+        # Calculate alpha from half-life: alpha = 1 - 0.5 ** (bar_sec / (half_life_min * 60))
+        half_life_sec = half_life_min * 60.0
+        n_half = half_life_sec / bar_sec
+        self.alpha = 1.0 - (0.5 ** (1.0 / n_half))
+        
+        self.bar_close_history = []
+        self.variance_window = 30
+        
+        # Risk aversion and position limits
         if mode == "high":
-            self.risk_aversion = 0.05
+            self.risk_aversion = 0.02
             self.max_position = 1000
         else:
-            self.risk_aversion = 0.20
+            self.risk_aversion = 0.10
             self.max_position = 200
 
         # State tracking
@@ -68,9 +77,8 @@ class BarEwmaMeanReversionStrategy:
         position = algo_state.get("position", 0)
         pnl = algo_state.get("pnl", 0)
 
-        # Check if the current 1-minute bar has closed
+        # Check if the current bar has closed
         if time_ns >= self.current_bar_start_time + self.bar_duration_ns:
-            # Calculate bar close price
             bar_close = self.current_bar_prices[-1]
             self.bar_close_history.append(bar_close)
             if len(self.bar_close_history) > self.variance_window:
@@ -82,8 +90,8 @@ class BarEwmaMeanReversionStrategy:
             else:
                 self.ewma_price = self.alpha * bar_close + (1 - self.alpha) * self.ewma_price
             
-            # Calculate variance
-            variance = 10000.0
+            # Calculate variance of bar close history
+            variance = 5000.0
             if len(self.bar_close_history) > 1:
                 mean = sum(self.bar_close_history) / len(self.bar_close_history)
                 variance = sum((x - mean) ** 2 for x in self.bar_close_history) / len(self.bar_close_history)
@@ -103,23 +111,27 @@ class BarEwmaMeanReversionStrategy:
 
         actions = []
 
-        # Execute mean-reversion logic with mu/(lambda*sigma^2) sizing
-        if self.ewma_price is not None and len(self.bar_close_history) > 5:
+        # Execute mean-reversion logic
+        if self.ewma_price is not None and len(self.bar_close_history) > 2:
             deviation = mid_price - self.ewma_price
             mean = sum(self.bar_close_history) / len(self.bar_close_history)
             variance = sum((x - mean) ** 2 for x in self.bar_close_history) / len(self.bar_close_history)
             variance = max(100.0, variance)
 
+            # target position = -deviation / (risk_aversion * variance)
             target_pos = -deviation / (self.risk_aversion * variance)
-            target_pos = int(target_pos * 1000)
+            
+            # Multiply to scale standard stock volumes
+            target_pos = int(target_pos * 800)
             target_pos = max(-self.max_position, min(self.max_position, target_pos))
 
-            # Half-width spread filter
+            # Spread width filter
             half_width = (best_ask - best_bid) // 2
             if abs(deviation) > half_width:
                 order_size = target_pos - position
                 
-                if order_size > 10 and position < self.max_position:
+                # Trade more actively with a threshold of 5 shares
+                if order_size > 5 and position < self.max_position:
                     actions.append({
                         "action": "SUBMIT",
                         "direction": "BUY",
@@ -130,7 +142,7 @@ class BarEwmaMeanReversionStrategy:
                     self.active_orders[self.next_order_id] = "BUY"
                     self.next_order_id += 1
                     
-                elif order_size < -10 and position > -self.max_position:
+                elif order_size < -5 and position > -self.max_position:
                     actions.append({
                         "action": "SUBMIT",
                         "direction": "SELL",
@@ -150,12 +162,14 @@ class BarEwmaMeanReversionStrategy:
             pass
 
 def main():
-    mode = "high"
-    if len(sys.argv) > 1 and sys.argv[1] in ["high", "low"]:
-        mode = sys.argv[1]
+    parser = argparse.ArgumentParser(description="Binary EWMA Strategy")
+    parser.add_argument("mode", choices=["high", "low"], default="high", help="Strategy allocation mode")
+    parser.add_argument("--bar-sec", type=int, default=20, help="Bar size in seconds")
+    parser.add_argument("--half-life-min", type=float, default=3.0, help="EWMA half-life in minutes")
+    args = parser.parse_args(sys.argv[1:])
         
-    strategy = BarEwmaMeanReversionStrategy(mode=mode)
-    logging.info(f"Starting EWMA Mean Reversion Strategy in {mode}-alloc mode (Binary Protocol)")
+    strategy = BarEwmaMeanReversionStrategy(mode=args.mode, bar_sec=args.bar_sec, half_life_min=args.half_life_min)
+    logging.info(f"Starting EWMA Mean Reversion (Binary) | Mode: {args.mode} | Bar: {args.bar_sec}s | Half-Life: {args.half_life_min}m (Alpha: {strategy.alpha:.4f})")
 
     # 82-byte market state update struct: =Bbqqqqqqqqqq
     struct_format = "=Bbqqqqqqqqqq"
@@ -168,7 +182,7 @@ def main():
             
         event_type, side, time_ns, oid, size, price, bid, bid_vol, ask, ask_vol, position, pnl = struct.unpack(struct_format, raw_update)
         
-        # Read fills: 4-byte count, then F * 25 bytes (=Bqqq)
+        # Read fills
         raw_num_fills = sys.stdin.buffer.read(4)
         if not raw_num_fills or len(raw_num_fills) < 4:
             break
@@ -200,7 +214,7 @@ def main():
         
         actions = strategy.process(state)
         
-        # Write back actions: 4-byte count, then N * 26 bytes (=Bbqqq)
+        # Write back actions
         sys.stdout.buffer.write(struct.pack("=i", len(actions)))
         for action in actions:
             act_type = 1 if action["action"] == "SUBMIT" else 2 if action["action"] == "CANCEL" else 3
