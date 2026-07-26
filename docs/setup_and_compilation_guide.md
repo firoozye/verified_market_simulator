@@ -136,3 +136,50 @@ When you decide to upgrade your toolchain to Dune 3.24+ and Rocq:
    * Change `(coq.theory ...)` declarations to `(rocq.theory ...)`.
    * Change `.v` proof extensions to the new `.v` or `.rocq` formats if mandated by the compiler.
 3. Update `simulator/dune-project` to specify `(using rocq 1.0)` instead of `(using coq 0.3)`.
+
+---
+
+## 5. Configuring Git LFS for Large Binary Datasets
+
+If you decide to track large datasets (such as `.bin` or `.7z` files) directly in your Git history rather than ignoring them, you should use Git LFS (Large File Storage) to prevent history bloat on your remote repository.
+
+### Step 5.1: Install Git LFS
+Install Git LFS on your machine:
+* **Ubuntu / Debian**:
+  ```bash
+  sudo apt-get install git-lfs -y
+  ```
+* **macOS (Homebrew)**:
+  ```bash
+  brew install git-lfs
+  ```
+
+### Step 5.2: Initialize LFS in the Repository
+Initialize Git LFS inside the project directory:
+```bash
+git lfs install
+```
+
+### Step 5.3: Track Large File Extensions
+Configure Git LFS to track files with specific extensions (e.g. `.bin` and `.7z`):
+```bash
+git lfs track "*.bin"
+git lfs track "*.7z"
+```
+This updates the `.gitattributes` file. You must add and commit `.gitattributes` to the repository:
+```bash
+git add .gitattributes
+git commit -m "Configure Git LFS to track binary datasets"
+```
+
+### Step 5.4: Adding and Pushing Large Files
+You can now commit and push large binary files using standard Git commands. Git LFS will intercept them and upload the raw file contents to the LFS media server, keeping your Git commits tiny:
+```bash
+# Add file normally (LFS handles the binary storage)
+git add data/amzn_sample.bin
+git commit -m "Add public AMZN binary via Git LFS"
+
+# Push to your remote repository
+git push origin distributed-backtester
+```
+
