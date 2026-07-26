@@ -33,7 +33,74 @@ let int_of_int64_safe (v : int64) : int =
 open Models
 open Simulator_lib
 
-let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt_opt warmup_seconds stride_out_opt =
+(* Binary IPC Mappings *)
+let int_of_event_type = function
+  | Submit -> 1
+  | Cancel -> 2
+  | Delete -> 3
+  | ExecuteVisible -> 4
+  | ExecuteHidden -> 5
+  | CrossTrade -> 6
+  | TradingHalt -> 7
+  | _ -> 0
+
+let int_of_side = function
+  | Buy -> 1
+  | Sell -> -1
+
+let read_int32_le_chan ic =
+  let buf = Bytes.create 4 in
+  really_input ic buf 0 4;
+  Bytes.get_int32_le buf 0 |> Int32.to_int
+
+let read_action_chan ic =
+  let buf = Bytes.create 26 in
+  really_input ic buf 0 26;
+  let action_type_int = Bytes.get_uint8 buf 0 in
+  let direction_int = Bytes.get_int8 buf 1 in
+  let id = Bytes.get_int64_le buf 2 |> int_of_int64_safe in
+  let price = Bytes.get_int64_le buf 10 |> int_of_int64_safe in
+  let size = Bytes.get_int64_le buf 18 |> int_of_int64_safe in
+  {
+    event_type = event_type_of_int action_type_int;
+    direction = side_of_int direction_int;
+    time_ns = 0;
+    order = { id; size; price };
+  }
+
+let write_state_bin oc time_ns msg best_bid best_bid_vol best_ask best_ask_vol position pnl =
+  let buf = Bytes.create 82 in
+  Bytes.set_uint8 buf 0 (int_of_event_type msg.event_type);
+  Bytes.set_int8 buf 1 (int_of_side msg.direction);
+  Bytes.set_int64_le buf 2 (Int64.of_int time_ns);
+  Bytes.set_int64_le buf 10 (Int64.of_int msg.order.id);
+  Bytes.set_int64_le buf 18 (Int64.of_int msg.order.size);
+  Bytes.set_int64_le buf 26 (Int64.of_int msg.order.price);
+  Bytes.set_int64_le buf 34 (Int64.of_int best_bid);
+  Bytes.set_int64_le buf 42 (Int64.of_int best_bid_vol);
+  Bytes.set_int64_le buf 50 (Int64.of_int best_ask);
+  Bytes.set_int64_le buf 58 (Int64.of_int best_ask_vol);
+  Bytes.set_int64_le buf 66 (Int64.of_int position);
+  Bytes.set_int64_le buf 74 (Int64.of_int pnl);
+  output_bytes oc buf;
+  flush oc
+
+let write_fills_bin oc fills =
+  let num_fills = List.length fills in
+  let count_buf = Bytes.create 4 in
+  Bytes.set_int32_le count_buf 0 (Int32.of_int num_fills);
+  output_bytes oc count_buf;
+  List.iter (fun (report : Algo_book.executed_order_report) ->
+    let buf = Bytes.create 25 in
+    Bytes.set_uint8 buf 0 (if report.is_fully_filled then 1 else 0);
+    Bytes.set_int64_le buf 1 (Int64.of_int report.order_id);
+    Bytes.set_int64_le buf 9 (Int64.of_int report.filled_size);
+    Bytes.set_int64_le buf 17 (Int64.of_int report.price);
+    output_bytes oc buf
+  ) fills;
+  flush oc
+
+let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt_opt warmup_seconds stride_out_opt latency_us =
   Printf.printf "Memory mapping file: %s\n" path;
   let fd = Unix.openfile path [Unix.O_RDONLY] 0 in
   let stats = Unix.fstat fd in
@@ -153,6 +220,19 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
   let next_wakeup_time = ref 0 in
   let wakeup_interval = 1_000_000_000 in (* 1 second interval *)
   let total_slippage = ref 0 in
+  
+  (* Latency event queue *)
+  let latency_ns = latency_us * 1000 in
+  let pending_actions = ref [] in
+
+  let get_mid_price book =
+    let best_ask = match PriceMap.min_binding_opt book.asks with Some (p, _) -> p | None -> 0 in
+    let best_bid = match PriceMap.max_binding_opt book.bids with Some (p, _) -> p | None -> 0 in
+    if best_ask > 0 && best_bid > 0 then (best_ask + best_bid) / 2
+    else if best_ask > 0 then best_ask
+    else if best_bid > 0 then best_bid
+    else 0
+  in
 
   while !offset + 34 <= size do
     let cur = !offset in
@@ -175,6 +255,25 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
         order = { id; size = sz; price }
       } in
       
+      (* Process scheduled algorithm actions whose latency delay has expired *)
+      let rec process_pending () =
+        match !pending_actions with
+        | (t_exec, action) :: rest when t_exec <= time_ns ->
+            let mid_before = get_mid_price !current_eb.market_book in
+            let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
+            current_eb := new_eb;
+            current_fills := List.rev_append algo_fills !current_fills;
+            List.iter (fun (report : Algo_book.executed_order_report) ->
+              let side_sign = if action.direction = Buy then 1 else -1 in
+              let slippage = side_sign * (report.price - mid_before) in
+              total_slippage := !total_slippage + (slippage * report.filled_size)
+            ) algo_fills;
+            pending_actions := rest;
+            process_pending ()
+        | _ -> ()
+      in
+      process_pending ();
+
       if (match stride_idx_opt, stride_cnt_opt with Some _, Some _ -> true | _ -> false) && time_ns < !stride_start_time then (
         (* Warmup mode: only process market messages on book, no strategy execution *)
         let (next_eb, _) = Execution_book.process_new_market_message !current_eb msg in
@@ -183,39 +282,33 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
         (* Active mode: standard backtesting *)
         if !next_wakeup_time = 0 then next_wakeup_time := time_ns;
 
-        let get_mid_price book =
-          let best_ask = match PriceMap.min_binding_opt book.asks with Some (p, _) -> p | None -> 0 in
-          let best_bid = match PriceMap.max_binding_opt book.bids with Some (p, _) -> p | None -> 0 in
-          if best_ask > 0 && best_bid > 0 then (best_ask + best_bid) / 2
-          else if best_ask > 0 then best_ask
-          else if best_bid > 0 then best_bid
-          else 0
-        in
-
         let mid_before = get_mid_price !current_eb.market_book in
 
         if time_ns >= !next_wakeup_time then begin
            (match strategy_ch_in, strategy_ch_out with
             | Some ic, Some oc ->
-                let state_json = Io.serialize_market_state !current_eb time_ns (List.rev !current_fills) in
-                output_string oc (state_json ^ "\n");
-                flush oc;
+                let best_ask = match PriceMap.min_binding_opt !current_eb.market_book.asks with Some (p, _) -> p | None -> 0 in
+                let best_ask_vol = match PriceMap.min_binding_opt !current_eb.market_book.asks with Some (_, level) -> level.total_volume | None -> 0 in
+                let best_bid = match PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
+                let best_bid_vol = match PriceMap.max_binding_opt !current_eb.market_book.bids with Some (_, level) -> level.total_volume | None -> 0 in
+                
+                (* Write binary state update and fills *)
+                write_state_bin oc time_ns msg best_bid best_bid_vol best_ask best_ask_vol !current_eb.algo_book.position !current_eb.algo_book.pnl;
+                write_fills_bin oc (List.rev !current_fills);
                 current_fills := [];
                 (try
-                   let response_line = input_line ic in
-                   if String.length (String.trim response_line) > 0 then begin
-                     let actions = Io.parse_actions_json_line response_line in
-                     List.iter (fun action ->
-                       let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
-                       current_eb := new_eb;
-                       current_fills := List.rev_append algo_fills !current_fills;
-                       List.iter (fun (report : Algo_book.executed_order_report) ->
-                         let side_sign = if action.direction = Buy then 1 else -1 in
-                         let slippage = side_sign * (report.price - mid_before) in
-                         total_slippage := !total_slippage + (slippage * report.filled_size)
-                       ) algo_fills
-                     ) actions
-                   end
+                   let num_actions = read_int32_le_chan ic in
+                   let rec read_actions acc count =
+                     if count = 0 then List.rev acc
+                     else
+                       let action = read_action_chan ic in
+                       read_actions (action :: acc) (count - 1)
+                   in
+                   let actions = read_actions [] num_actions in
+                   List.iter (fun action ->
+                     let t_exec = time_ns + latency_ns in
+                     pending_actions := List.sort (fun (t1, _) (t2, _) -> compare t1 t2) ((t_exec, action) :: !pending_actions)
+                   ) actions
                  with End_of_file -> ());
             | _ -> ());
            next_wakeup_time := !next_wakeup_time + wakeup_interval;
@@ -284,6 +377,25 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
     )
   done;
   close_out out_ch;
+
+  (* Process any remaining pending actions *)
+  let rec process_remaining_pending () =
+    match !pending_actions with
+    | (_, action) :: rest ->
+        let mid_before = get_mid_price !current_eb.market_book in
+        let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
+        current_eb := new_eb;
+        current_fills := List.rev_append algo_fills !current_fills;
+        List.iter (fun (report : Algo_book.executed_order_report) ->
+          let side_sign = if action.direction = Buy then 1 else -1 in
+          let slippage = side_sign * (report.price - mid_before) in
+          total_slippage := !total_slippage + (slippage * report.filled_size)
+        ) algo_fills;
+        pending_actions := rest;
+        process_remaining_pending ()
+    | _ -> ()
+  in
+  process_remaining_pending ();
   
   Printf.printf "Successfully matched %d messages completely functionally! EOF reached.\n" !count;
   let total_orders = Market_book.OrderMap.cardinal !current_eb.market_book.orders in
@@ -296,14 +408,6 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
   Printf.printf "Final Position: %d shares\n" pos;
   Printf.printf "============================\n";
 
-  let get_mid_price book =
-    let best_ask = match PriceMap.min_binding_opt book.asks with Some (p, _) -> p | None -> 0 in
-    let best_bid = match PriceMap.max_binding_opt book.bids with Some (p, _) -> p | None -> 0 in
-    if best_ask > 0 && best_bid > 0 then (best_ask + best_bid) / 2
-    else if best_ask > 0 then best_ask
-    else if best_bid > 0 then best_bid
-    else 0
-  in
   let final_mid = get_mid_price !current_eb.market_book in
 
   (match stride_out_opt with
@@ -350,6 +454,7 @@ let () =
     let stride_cnt_opt = ref None in
     let warmup_sec = ref 3600 in
     let stride_out_opt = ref None in
+    let latency_us = ref 5 in
     let i = ref 2 in
     while !i < argc do
       if Sys.argv.(!i) = "-verify" && !i + 1 < argc then begin
@@ -370,7 +475,10 @@ let () =
       end else if Sys.argv.(!i) = "-stride-out" && !i + 1 < argc then begin
         stride_out_opt := Some Sys.argv.(!i + 1);
         i := !i + 2
+      end else if Sys.argv.(!i) = "-latency-us" && !i + 1 < argc then begin
+        latency_us := int_of_string Sys.argv.(!i + 1);
+        i := !i + 2
       end else
         i := !i + 1
     done;
-    process_file Sys.argv.(1) !verify_opt !strategy_opt !stride_idx_opt !stride_cnt_opt !warmup_sec !stride_out_opt
+    process_file Sys.argv.(1) !verify_opt !strategy_opt !stride_idx_opt !stride_cnt_opt !warmup_sec !stride_out_opt !latency_us

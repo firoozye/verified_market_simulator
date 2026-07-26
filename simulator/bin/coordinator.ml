@@ -62,8 +62,8 @@ let aggregate_results output_dir count =
     (float_of_int !grand_total /. 10000.0)
     (float_of_int !grand_slippage /. 10000.0)
 
-let run_local input strides workers warmup strategy_opt output_dir =
-  Printf.printf "Starting local execution pool: %d strides across %d workers\n" strides workers;
+let run_local input strides workers warmup strategy_opt output_dir latency =
+  Printf.printf "Starting local execution pool: %d strides across %d workers with %d us latency\n" strides workers latency;
   let next_stride = ref 1 in
   let active_pids = ref [] in
   
@@ -82,7 +82,8 @@ let run_local input strides workers warmup strategy_opt output_dir =
         "-stride-index"; string_of_int i;
         "-stride-count"; string_of_int strides;
         "-warmup-seconds"; string_of_int warmup;
-        "-stride-out"; out_json
+        "-stride-out"; out_json;
+        "-latency-us"; string_of_int latency
       |] in
       
       let args = match strategy_opt with
@@ -117,7 +118,7 @@ let run_local input strides workers warmup strategy_opt output_dir =
   Printf.printf "All parallel strides completed.\n";
   aggregate_results output_dir strides
 
-let generate_hpc_script input strides warmup strategy_opt output_dir =
+let generate_hpc_script input strides warmup strategy_opt output_dir latency =
   let wd = Sys.getcwd () in
   let script_content = Printf.sprintf {|#!/bin/bash
 # SGE submission script for UCL CS HPC Cluster (using qsub task array)
@@ -136,9 +137,10 @@ _build/default/simulator/bin/main.exe %s \
   -stride-index $SGE_TASK_ID \
   -stride-count %d \
   -warmup-seconds %d \
-  -stride-out %s/stride_$SGE_TASK_ID.json %s
+  -stride-out %s/stride_$SGE_TASK_ID.json \
+  -latency-us %d %s
 |} 
-  output_dir output_dir wd input strides warmup output_dir
+  output_dir output_dir wd input strides warmup output_dir latency
   (match strategy_opt with Some cmd -> "-strategy \"" ^ cmd ^ "\"" | None -> "")
   in
   let script_path = "qsub_stride_array.sh" in
@@ -161,6 +163,7 @@ let () =
   let mode = ref "local" in
   let output_dir = ref "data/output" in
   let aggregate_only = ref false in
+  let latency = ref 5 in
   
   let spec = [
     ("-strides", Arg.Set_int strides, "Number of strides to split data into");
@@ -171,12 +174,13 @@ let () =
     ("-mode", Arg.Symbol (["local"; "hpc"], (fun s -> mode := s)), "Execution mode (local | hpc)");
     ("-output-dir", Arg.Set_string output_dir, "Directory for output stride JSON results");
     ("-aggregate", Arg.Set aggregate_only, "Only aggregate existing stride result files");
+    ("-latency-us", Arg.Set_int latency, "Algorithm execution latency in microseconds");
   ] in
   Arg.parse spec (fun _ -> ()) "OCaml Parallel Backtest Coordinator";
   
   if !aggregate_only then
     aggregate_results !output_dir !strides
   else if !mode = "hpc" then
-    generate_hpc_script !input !strides !warmup !strategy !output_dir
+    generate_hpc_script !input !strides !warmup !strategy !output_dir !latency
   else
-    run_local !input !strides !workers !warmup !strategy !output_dir
+    run_local !input !strides !workers !warmup !strategy !output_dir !latency
