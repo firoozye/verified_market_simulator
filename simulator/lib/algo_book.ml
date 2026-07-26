@@ -108,6 +108,7 @@ let delete_order book msg =
 
 type executed_order_report = {
   order_id : OrderId.t;
+  price : Price.t;
   filled_size : Size.t;
   cummulated_filled_size : Size.t;
   is_fully_filled : bool;
@@ -144,6 +145,7 @@ let match_with_market_execution book (exec: historical_order_execution) =
               
               let report = {
                 order_id = o.id;
+                price = o.price;
                 filled_size = fill_qty;
                 cummulated_filled_size = new_filled_size;
                 is_fully_filled = new_filled_size = o.size;

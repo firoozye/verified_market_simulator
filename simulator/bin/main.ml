@@ -33,7 +33,7 @@ let int_of_int64_safe (v : int64) : int =
 open Models
 open Simulator_lib
 
-let process_file path verify_path_opt strategy_cmd_opt =
+let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt_opt warmup_seconds stride_out_opt =
   Printf.printf "Memory mapping file: %s\n" path;
   let fd = Unix.openfile path [Unix.O_RDONLY] 0 in
   let stats = Unix.fstat fd in
@@ -94,6 +94,50 @@ let process_file path verify_path_opt strategy_cmd_opt =
   let out_ch = open_out "data/drift_report.csv" in
   Printf.fprintf out_ch "Time_ns,OrderID,Level,Type,Expected_Price,Expected_Size,Actual_Price,Actual_Size\n";
 
+  (* Stride slicing parameters *)
+  let initial_offset = !offset in
+  let num_messages = (size - initial_offset) / 34 in
+  
+  let first_time = if num_messages > 0 then read_uint64_le buf (initial_offset + 2) |> int_of_int64_safe else 0 in
+  let last_time = if num_messages > 0 then read_uint64_le buf (initial_offset + ((num_messages - 1) * 34) + 2) |> int_of_int64_safe else 0 in
+  
+  let stride_start_time = ref 0 in
+  let stride_end_time = ref max_int in
+  let warmup_start_time = ref 0 in
+  
+  (match stride_idx_opt, stride_cnt_opt with
+   | Some idx, Some cnt ->
+       let total_dur = last_time - first_time in
+       let stride_len = total_dur / cnt in
+       let start_t = first_time + ((idx - 1) * stride_len) in
+       let end_t = start_t + stride_len in
+       let warmup_t = start_t - (warmup_seconds * 1_000_000_000) in
+       stride_start_time := start_t;
+       stride_end_time := end_t;
+       warmup_start_time := warmup_t;
+       Printf.printf "Stride %d/%d: Warmup from %d, Active %d to %d\n" idx cnt warmup_t start_t end_t
+   | _ -> ());
+
+  let find_message_index_for_time target_time =
+    let rec search low high =
+      if low >= high then low
+      else
+        let mid = (low + high) / 2 in
+        let mid_offset = initial_offset + (mid * 34) in
+        let mid_time = read_uint64_le buf (mid_offset + 2) |> int_of_int64_safe in
+        if mid_time < target_time then search (mid + 1) high
+        else search low mid
+    in
+    search 0 num_messages
+  in
+  
+  (match stride_idx_opt, stride_cnt_opt with
+   | Some _, Some _ ->
+       let start_msg_idx = find_message_index_for_time !warmup_start_time in
+       offset := initial_offset + (start_msg_idx * 34);
+       Printf.printf "Seeking to message index %d for warmup start\n" start_msg_idx
+   | _ -> ());
+
   Printf.printf "Streaming messages into pure functional matching engine...\n";
   let count = ref 0 in
   let current_eb = ref { Execution_book.empty with market_book = book_with_bids } in
@@ -108,104 +152,136 @@ let process_file path verify_path_opt strategy_cmd_opt =
   let current_fills = ref [] in
   let next_wakeup_time = ref 0 in
   let wakeup_interval = 1_000_000_000 in (* 1 second interval *)
+  let total_slippage = ref 0 in
 
   while !offset + 34 <= size do
     let cur = !offset in
     let ev_type_int = read_uint8 buf cur in
     let dir_int = read_int8 buf (cur + 1) in
     let time_ns = read_uint64_le buf (cur + 2) |> int_of_int64_safe in
-    let id = read_uint64_le buf (cur + 10) |> int_of_int64_safe in
-    let sz = read_uint64_le buf (cur + 18) |> int_of_int64_safe in
-    let price = read_int64_le buf (cur + 26) |> int_of_int64_safe in
     
-    let msg = {
-      event_type = event_type_of_int ev_type_int;
-      direction = side_of_int dir_int;
-      time_ns;
-      order = { id; size = sz; price }
-    } in
-    
-    if !next_wakeup_time = 0 then next_wakeup_time := time_ns;
+    if time_ns >= !stride_end_time then (
+      Printf.printf "Reached stride end time %d. Stopping.\n" !stride_end_time;
+      offset := size
+    ) else (
+      let id = read_uint64_le buf (cur + 10) |> int_of_int64_safe in
+      let sz = read_uint64_le buf (cur + 18) |> int_of_int64_safe in
+      let price = read_int64_le buf (cur + 26) |> int_of_int64_safe in
+      
+      let msg = {
+        event_type = event_type_of_int ev_type_int;
+        direction = side_of_int dir_int;
+        time_ns;
+        order = { id; size = sz; price }
+      } in
+      
+      if (match stride_idx_opt, stride_cnt_opt with Some _, Some _ -> true | _ -> false) && time_ns < !stride_start_time then (
+        (* Warmup mode: only process market messages on book, no strategy execution *)
+        let (next_eb, _) = Execution_book.process_new_market_message !current_eb msg in
+        current_eb := next_eb
+      ) else (
+        (* Active mode: standard backtesting *)
+        if !next_wakeup_time = 0 then next_wakeup_time := time_ns;
 
-    if time_ns >= !next_wakeup_time then begin
-       (match strategy_ch_in, strategy_ch_out with
-        | Some ic, Some oc ->
-            let state_json = Io.serialize_market_state !current_eb time_ns (List.rev !current_fills) in
-            output_string oc (state_json ^ "\n");
-            flush oc;
-            current_fills := [];
-            (try
-               let response_line = input_line ic in
-               if String.length (String.trim response_line) > 0 then begin
-                 let actions = Io.parse_actions_json_line response_line in
-                 List.iter (fun action ->
-                   let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
-                   current_eb := new_eb;
-                   current_fills := List.rev_append algo_fills !current_fills
-                 ) actions
-               end
-             with End_of_file -> ());
-        | _ -> ());
-       next_wakeup_time := !next_wakeup_time + wakeup_interval;
-       if !next_wakeup_time <= time_ns then next_wakeup_time := time_ns + wakeup_interval
-    end;
+        let get_mid_price book =
+          let best_ask = match PriceMap.min_binding_opt book.asks with Some (p, _) -> p | None -> 0 in
+          let best_bid = match PriceMap.max_binding_opt book.bids with Some (p, _) -> p | None -> 0 in
+          if best_ask > 0 && best_bid > 0 then (best_ask + best_bid) / 2
+          else if best_ask > 0 then best_ask
+          else if best_bid > 0 then best_bid
+          else 0
+        in
 
-    let (next_eb, market_fills) = Execution_book.process_new_market_message !current_eb msg in
-    current_eb := next_eb;
-    current_fills := List.rev_append market_fills !current_fills;
-    
-    (* Verification Logic *)
-    (match verify_buf with
-     | Some v_buf ->
-         let rec try_verify () =
-           if !verify_offset + 336 <= verify_size then begin
-             let target_time = read_int64_le v_buf !verify_offset |> int_of_int64_safe in
-             let target_id = read_int64_le v_buf (!verify_offset + 8) |> int_of_int64_safe in
-             if target_time < time_ns then begin
-               (* Verification track fell behind (e.g. skipped event like Event 5 or cross trade) *)
-               verify_offset := !verify_offset + 336;
-               try_verify ()
-             end else if target_time = time_ns && id = target_id then begin
-               (* We hit a verification point! *)
-               incr verified_count;
-               let actual_levels = Market_book.get_top_n_levels !current_eb.market_book 10 in
-               let rec compare_levels idx actual_list =
-                 if idx >= 40 then ()
-                 else
-                   let expected = read_int64_le v_buf (!verify_offset + 16 + (idx * 8)) |> int_of_int64_safe in
-                   let actual = match actual_list with hd :: _ -> hd | [] -> 0 in
-                   let is_match =
-                     expected = actual ||
-                     (expected = 9999999999 && actual = 0) ||
-                     (expected = -9999999999 && actual = 0)
+        let mid_before = get_mid_price !current_eb.market_book in
+
+        if time_ns >= !next_wakeup_time then begin
+           (match strategy_ch_in, strategy_ch_out with
+            | Some ic, Some oc ->
+                let state_json = Io.serialize_market_state !current_eb time_ns (List.rev !current_fills) in
+                output_string oc (state_json ^ "\n");
+                flush oc;
+                current_fills := [];
+                (try
+                   let response_line = input_line ic in
+                   if String.length (String.trim response_line) > 0 then begin
+                     let actions = Io.parse_actions_json_line response_line in
+                     List.iter (fun action ->
+                       let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
+                       current_eb := new_eb;
+                       current_fills := List.rev_append algo_fills !current_fills;
+                       List.iter (fun (report : Algo_book.executed_order_report) ->
+                         let side_sign = if action.direction = Buy then 1 else -1 in
+                         let slippage = side_sign * (report.price - mid_before) in
+                         total_slippage := !total_slippage + (slippage * report.filled_size)
+                       ) algo_fills
+                     ) actions
+                   end
+                 with End_of_file -> ());
+            | _ -> ());
+           next_wakeup_time := !next_wakeup_time + wakeup_interval;
+           if !next_wakeup_time <= time_ns then next_wakeup_time := time_ns + wakeup_interval
+        end;
+
+        let (next_eb, market_fills) = Execution_book.process_new_market_message !current_eb msg in
+        current_eb := next_eb;
+        current_fills := List.rev_append market_fills !current_fills;
+        List.iter (fun (report : Algo_book.executed_order_report) ->
+          let side_sign = if msg.direction = Buy then -1 else 1 in
+          let slippage = side_sign * (report.price - mid_before) in
+          total_slippage := !total_slippage + (slippage * report.filled_size)
+        ) market_fills;
+        
+        (* Verification Logic *)
+        (match verify_buf with
+         | Some v_buf ->
+             let rec try_verify () =
+               if !verify_offset + 336 <= verify_size then begin
+                 let target_time = read_int64_le v_buf !verify_offset |> int_of_int64_safe in
+                 let target_id = read_int64_le v_buf (!verify_offset + 8) |> int_of_int64_safe in
+                 if target_time < time_ns then begin
+                   verify_offset := !verify_offset + 336;
+                   try_verify ()
+                 end else if target_time = time_ns && id = target_id then begin
+                   incr verified_count;
+                   let actual_levels = Market_book.get_top_n_levels !current_eb.market_book 10 in
+                   let rec compare_levels idx actual_list =
+                     if idx >= 40 then ()
+                     else
+                       let expected = read_int64_le v_buf (!verify_offset + 16 + (idx * 8)) |> int_of_int64_safe in
+                       let actual = match actual_list with hd :: _ -> hd | [] -> 0 in
+                       let is_match =
+                         expected = actual ||
+                         (expected = 9999999999 && actual = 0) ||
+                         (expected = -9999999999 && actual = 0)
+                       in
+                       if not is_match then begin
+                         incr discrepancies;
+                         let level_num = (idx / 4) + 1 in
+                         let type_str = match idx mod 4 with
+                           | 0 -> "Ask Price"
+                           | 1 -> "Ask Size"
+                           | 2 -> "Bid Price"
+                           | 3 -> "Bid Size"
+                           | _ -> ""
+                         in
+                         Printf.fprintf out_ch "%d,%d,%d,%s,%d,%d\n" time_ns id level_num type_str expected actual
+                       end;
+                       let next_actual = match actual_list with _ :: tl -> tl | [] -> [] in
+                       compare_levels (idx + 1) next_actual
                    in
-                   if not is_match then begin
-                     incr discrepancies;
-                     let level_num = (idx / 4) + 1 in
-                     let type_str = match idx mod 4 with
-                       | 0 -> "Ask Price"
-                       | 1 -> "Ask Size"
-                       | 2 -> "Bid Price"
-                       | 3 -> "Bid Size"
-                       | _ -> ""
-                     in
-                     Printf.fprintf out_ch "%d,%d,%d,%s,%d,%d\n" time_ns id level_num type_str expected actual
-                   end;
-                   let next_actual = match actual_list with _ :: tl -> tl | [] -> [] in
-                   compare_levels (idx + 1) next_actual
-               in
-               compare_levels 0 actual_levels;
-               verify_offset := !verify_offset + 336
-             end
-           end
-         in try_verify ()
-     | None -> ()
-    );
+                   compare_levels 0 actual_levels;
+                   verify_offset := !verify_offset + 336
+                 end
+               end
+             in try_verify ()
+         | None -> ()
+        );
 
-    if !count mod 100000 = 0 then Printf.printf "Processed %d messages\n%!" !count;
-    
-    offset := cur + 34;
-    count := !count + 1
+        if !count mod 100000 = 0 then Printf.printf "Processed %d messages\n%!" !count;
+        count := !count + 1
+      );
+      offset := cur + 34
+    )
   done;
   close_out out_ch;
   
@@ -219,6 +295,36 @@ let process_file path verify_path_opt strategy_cmd_opt =
   Printf.printf "Final Realized PnL: %.2f USD\n" (float_of_int pnl /. 10000.0);
   Printf.printf "Final Position: %d shares\n" pos;
   Printf.printf "============================\n";
+
+  let get_mid_price book =
+    let best_ask = match PriceMap.min_binding_opt book.asks with Some (p, _) -> p | None -> 0 in
+    let best_bid = match PriceMap.max_binding_opt book.bids with Some (p, _) -> p | None -> 0 in
+    if best_ask > 0 && best_bid > 0 then (best_ask + best_bid) / 2
+    else if best_ask > 0 then best_ask
+    else if best_bid > 0 then best_bid
+    else 0
+  in
+  let final_mid = get_mid_price !current_eb.market_book in
+
+  (match stride_out_opt with
+   | Some out_path ->
+       let organic_pnl = pnl in
+       let synthetic_close_out_pnl = pos * final_mid in
+       let total_pnl = organic_pnl + synthetic_close_out_pnl in
+       let json = `Assoc [
+         ("stride_index", `Int (match stride_idx_opt with Some idx -> idx | _ -> 0));
+         ("organic_realized_pnl", `Int organic_pnl);
+         ("synthetic_close_out_pnl", `Int synthetic_close_out_pnl);
+         ("total_pnl", `Int total_pnl);
+         ("total_slippage", `Int !total_slippage);
+         ("final_position", `Int pos);
+         ("final_mid_price", `Int final_mid)
+       ] in
+       let out_ch = open_out out_path in
+       output_string out_ch (Yojson.Safe.pretty_to_string json ^ "\n");
+       close_out out_ch;
+       Printf.printf "Wrote stride output metrics to %s\n" out_path
+   | None -> ());
   
   let final_levels = Market_book.get_top_n_levels !current_eb.market_book 10 in
   let snapshot_out = open_out "data/ocaml_test_book.csv" in
@@ -240,6 +346,10 @@ let () =
   else
     let verify_opt = ref None in
     let strategy_opt = ref None in
+    let stride_idx_opt = ref None in
+    let stride_cnt_opt = ref None in
+    let warmup_sec = ref 3600 in
+    let stride_out_opt = ref None in
     let i = ref 2 in
     while !i < argc do
       if Sys.argv.(!i) = "-verify" && !i + 1 < argc then begin
@@ -248,7 +358,19 @@ let () =
       end else if Sys.argv.(!i) = "-strategy" && !i + 1 < argc then begin
         strategy_opt := Some Sys.argv.(!i + 1);
         i := !i + 2
+      end else if Sys.argv.(!i) = "-stride-index" && !i + 1 < argc then begin
+        stride_idx_opt := Some (int_of_string Sys.argv.(!i + 1));
+        i := !i + 2
+      end else if Sys.argv.(!i) = "-stride-count" && !i + 1 < argc then begin
+        stride_cnt_opt := Some (int_of_string Sys.argv.(!i + 1));
+        i := !i + 2
+      end else if Sys.argv.(!i) = "-warmup-seconds" && !i + 1 < argc then begin
+        warmup_sec := int_of_string Sys.argv.(!i + 1);
+        i := !i + 2
+      end else if Sys.argv.(!i) = "-stride-out" && !i + 1 < argc then begin
+        stride_out_opt := Some Sys.argv.(!i + 1);
+        i := !i + 2
       end else
         i := !i + 1
     done;
-    process_file Sys.argv.(1) !verify_opt !strategy_opt
+    process_file Sys.argv.(1) !verify_opt !strategy_opt !stride_idx_opt !stride_cnt_opt !warmup_sec !stride_out_opt

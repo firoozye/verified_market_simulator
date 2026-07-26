@@ -2,3 +2,8 @@
  (name main)
  (public_name simulator)
  (libraries unix bigarray yojson simulator_lib))
+
+(executable
+ (name coordinator)
+ (public_name coordinator)
+ (libraries unix yojson))

@@ -92,6 +92,7 @@ let process_new_algo_submit_order eb msg =
               let is_filled = !total_filled_so_far = msg.order.size in
               let report = Algo_book.{
                 order_id = msg.order.id;
+                price = real_order.price;
                 filled_size = fill_qty;
                 cummulated_filled_size = !total_filled_so_far;
                 is_fully_filled = is_filled;
