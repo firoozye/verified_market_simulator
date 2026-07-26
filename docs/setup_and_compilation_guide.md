@@ -71,6 +71,18 @@ opam exec -- dune build
 opam exec -- dune test
 ```
 
+### Step 2.4: Compiling Sample Datasets
+To prevent repository bloat and avoid accidental leakage of proprietary datasets if the repository is made public, no binary data feeds (`.bin`) or raw LOBSTER CSV files are checked into Git.
+
+To compile raw LOBSTER CSV files into the TVMS binary format, use the Python preprocessor command:
+```bash
+PYTHONPATH=. python3 -m src.preprocessor.main \
+  data/AMZN_2012-06-21_34200000_57600000_message_10.csv \
+  data/AMZN_2012-06-21_34200000_57600000_orderbook_10.csv \
+  data/amzn_sample.bin
+```
+This generates the compact binary feed `data/amzn_sample.bin` which you can then pass to the simulator or coordinator.
+
 ---
 
 ## 3. Configuring Multiple Git Remotes for Backup
