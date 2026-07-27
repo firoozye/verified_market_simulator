@@ -9,7 +9,7 @@ let process_message book msg =
   Extracted_proofs.Market_book_extracted.process_message book msg
 
 let process_initial_order book msg =
-  Models.process_initial_order book msg
+  Extracted_proofs.Market_book_extracted.process_initial_order book msg
 
 let get_top_n_levels book n =
   Extracted_proofs.Market_book_extracted.get_top_n_levels book n

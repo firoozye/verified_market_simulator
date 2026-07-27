@@ -1,7 +1,7 @@
-From Coq Require Export Extraction.
-From Coq Require Export ExtrOcamlBasic.
-From Coq Require Export ExtrOcamlZInt.
-From Coq Require Export ExtrOcamlNatInt.
+From Stdlib Require Export Extraction.
+From Stdlib Require Export ExtrOcamlBasic.
+From Stdlib Require Export ExtrOcamlZInt.
+From Stdlib Require Export ExtrOcamlNatInt.
 
 Require Import Models.
 Require Import MarketBook.
@@ -42,23 +42,24 @@ Extract Inlined Constant Z.leb => "(<=)".
 Extract Inlined Constant Z.ltb => "(<)".
 Extract Inlined Constant Z.geb => "(>=)".
 Extract Inlined Constant Z.gtb => "(>)".
+
 Extract Inductive comparison => "int" [ "0" "(-1)" "1" ].
 Extract Inlined Constant Z.compare => "(fun x y -> if x = y then 0 else if x < y then -1 else 1)".
 Extract Inlined Constant Pos.compare => "(fun x y -> if x = y then 0 else if x < y then -1 else 1)".
 Extract Inlined Constant Pos.compare_cont => "(fun c x y -> if x = y then c else if x < y then -1 else 1)".
 
-Extract Constant OrderMap.find => "Models.OrderMap.find_opt".
-Extract Constant OrderMap.add => "Models.OrderMap.add".
-Extract Constant OrderMap.remove => "Models.OrderMap.remove".
-Extract Constant OrderMap.empty => "Models.OrderMap.empty".
-Extract Constant OrderMap.t "'a" => "Models.OrderMap.t".
+Extract Inlined Constant MarketBook.OrderMap.find => "Models.OrderMap.find_opt".
+Extract Inlined Constant MarketBook.OrderMap.add => "Models.OrderMap.add".
+Extract Inlined Constant MarketBook.OrderMap.remove => "Models.OrderMap.remove".
+Extract Inlined Constant MarketBook.OrderMap.empty => "Models.OrderMap.empty".
+Extract Constant MarketBook.OrderMap.t "'a" => "Models.OrderMap.t".
 
-Extract Constant PriceMap.find => "Models.PriceMap.find_opt".
-Extract Constant PriceMap.add => "Models.PriceMap.add".
-Extract Constant PriceMap.remove => "Models.PriceMap.remove".
-Extract Constant PriceMap.empty => "Models.PriceMap.empty".
-Extract Constant PriceMap.elements => "Models.PriceMap.bindings".
-Extract Constant PriceMap.t "'a" => "Models.PriceMap.t".
+Extract Inlined Constant MarketBook.PriceMap.find => "Models.PriceMap.find_opt".
+Extract Inlined Constant MarketBook.PriceMap.add => "Models.PriceMap.add".
+Extract Inlined Constant MarketBook.PriceMap.remove => "Models.PriceMap.remove".
+Extract Inlined Constant MarketBook.PriceMap.empty => "Models.PriceMap.empty".
+Extract Inlined Constant MarketBook.PriceMap.elements => "Models.PriceMap.bindings".
+Extract Constant MarketBook.PriceMap.t "'a" => "Models.PriceMap.t".
 
 Extract Inlined Constant rev => "List.rev".
 Extract Inlined Constant app => "List.append".
@@ -73,11 +74,6 @@ Extract Constant MarketBook.orders => "(fun (r : Models.book) -> r.orders)".
 Extract Constant MarketBook.bids => "(fun (r : Models.book) -> r.bids)".
 Extract Constant MarketBook.asks => "(fun (r : Models.book) -> r.asks)".
 
-Extract Constant MarketBook.reduce_liquidity => "Models.reduce_liquidity".
-
 Extract Constant MarketBook.empty => "Models.empty_book".
-Extract Constant MarketBook.process_message => "Models.process_message".
-Extract Constant MarketBook.get_top_n_levels => "Models.get_top_n_levels".
-Extract Constant MarketBook.get_next_queue_position => "Models.get_next_queue_position".
 
-Extraction "market_book_extracted.ml" empty get_next_queue_position process_message get_top_n_levels.
+Extraction "market_book_extracted.ml" empty get_next_queue_position process_message process_initial_order get_top_n_levels.
