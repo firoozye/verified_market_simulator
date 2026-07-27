@@ -24,7 +24,9 @@ To bridge the gap between Python and OCaml with maximum performance, we use a cu
 
 ### 3. The Simulator Engine (OCaml)
 The pure functional matching engine and backtesting orchestrator.
-- **Location:** `simulator/lib/market_book.ml` (OCaml wrapper around Coq), `simulator/lib/algo_book.ml` (Algorithm State), `simulator/lib/execution_book.ml` (Simulation Coordinator), `simulator/bin/main.ml` (Entrypoint).
+- **Location:** `simulator/lib/models.ml` (Core types & map declarations), `simulator/lib/market_book.ml` (OCaml wrapper around Coq), `simulator/lib/algo_book.ml` (Algorithm State), `simulator/lib/execution_book.ml` (Simulation Coordinator), `simulator/bin/main.ml` (Entrypoint).
+- **Library Structure:** Defined in `simulator/lib/dune`, splitting data structures into `simulator_models` (`models.ml`) to allow Coq extraction to link directly to OCaml native types.
+- **Native Int Optimization:** Uses `int_of_int64_safe` in `main.ml` to parse 63-bit unboxed integers on 64-bit systems, eliminating GC allocation pressure.
 - **Responsibilities:**
   - Reads `data/output.bin`.
   - Maintains the historical limit order book state functionally.
@@ -33,9 +35,13 @@ The pure functional matching engine and backtesting orchestrator.
 - **How to run:** `nix develop -c dune exec simulator/bin/main.exe`
 - **How to run with a Strategy:** `nix develop -c dune exec simulator/bin/main.exe -- data/output.bin -strategy "python3 scripts/json_mean_reversion_strategy.py"`
 
-### 4. Formal Verification (Rocq / Coq)
+### 4. Formal Verification (Rocq / Coq) & Extraction Architecture
 Instead of verifying OCaml code directly, we write our core data structures and matching engine logic in Rocq (`simulator/proofs/MarketBook.v`) and extract it to OCaml via `dune` (`market_book_extracted.ml`).
 - **Proof Directory:** `simulator/proofs/`
+- **Extraction Strategy (Option A - Verified Pure Engine):** Merged from `dev-vibes-optimized`. Extracts the 100% formally verified Rocq engine (`MarketBook.process_message`) while linking to native OCaml data types:
+  - **Unboxed Integer Comparisons:** Extracts Coq `comparison` (`Eq`/`Lt`/`Gt`) to primitive OCaml integers (`0`/`-1`/`1`) in `Extraction.v` (`Z.compare`, `Pos.compare`), avoiding heap-allocated comparison tags.
+  - **Native Map Delegation:** Maps `OrderMap` and `PriceMap` directly to standard OCaml `Map.Make(Int)` (`Models.OrderMap` / `Models.PriceMap`), replacing Peano `nat` tree height balancing in Coq `FMapAVL`.
+  - **Native Tail-Recursive List Operations:** Redirects `rev`, `app`, `map` to OCaml standard `List.rev`, `List.append`, `List.map`.
 - **Verification Technique (Refinement):** Because the production matching engine uses highly optimized, tail-recursive accumulator functions (like `filter_and_shift`), we use a **Two-Tier Refinement** approach. We write a clean, non-tail-recursive Spec function, prove invariants on the Spec, and then formally prove that the heavily optimized implementation is strictly equivalent to the Spec.
 - **Proven Invariants:**
   - `filter_and_shift_length`: Shifting or deleting orders mathematically guarantees no artificial inflation of the queue length (no synthetic ghost orders are created).
@@ -50,6 +56,11 @@ Instead of verifying OCaml code directly, we write our core data structures and 
   - `process_initial_order_valid`: Formally verified that `process_initial_order` (Submit events) maintains valid book invariants upon adding new liquidity.
   - `process_message_valid`: **Top-Level Theorem**: Mathematically proved that processing ANY valid message (Submit, Cancel, Delete, ExecuteVisible, ExecuteHidden, or non-standard events) on a valid Limit Order Book yields a sound, consistent, and valid Limit Order Book.
 
+### 5. Documentation & Refactoring Plans
+- **Detailed Bottleneck & Benchmark Docs:** `docs/ANNOTATED_CHANGES.md` and `docs/benchmark_comparison.md`.
+- **Refactoring Plans Directory:** `plans/` contains architectural design documents:
+  - `plans/refactoring_augmented_tree_plan.md`: Design to replace the $O(n)$ list-based queue (`queue_rev`) with an $O(\log n)$ size-augmented Red-Black tree via a homomorphic queue interface in Coq. *(Note: Action has not yet been taken on this plan; order queues currently remain list-based `queue_rev`).*
+  - `plans/high_performance_verification_strategies.md`, `plans/strategy_a_implementation_plan.md`, `plans/rocq_ocaml_compilation_and_extraction_guide.md`.
 
 ## Testing & Validation
 ### Snapshot Tests for Parity
