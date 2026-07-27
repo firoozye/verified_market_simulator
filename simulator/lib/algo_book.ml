@@ -152,8 +152,8 @@ let match_with_market_execution book (exec: historical_order_execution) =
               } in
               
               let (pos_delta, pnl_delta) = match exec.direction with
-                | Buy -> (fill_qty, ~-fill_qty * exec.price)
-                | Sell -> (~-fill_qty, fill_qty * exec.price)
+                | Buy -> (~-fill_qty, fill_qty * exec.price)
+                | Sell -> (fill_qty, ~-fill_qty * exec.price)
               in
               
               let next_pnl = new_pnl + pnl_delta in

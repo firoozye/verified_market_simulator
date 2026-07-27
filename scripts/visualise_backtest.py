@@ -141,7 +141,7 @@ def analyze_sub_periods(df, initial_capital=100_000.0, bar_sec=20):
         ))
     print(f"==========================================================================================\n")
 
-def plot_performance(df, metrics, mode):
+def plot_performance(df, metrics, mode, trade_count=0, total_volume=0):
     df['time_min'] = np.arange(len(df))
     
     fig, axes = plt.subplots(3, 1, figsize=(12, 10), sharex=True)
@@ -154,10 +154,13 @@ def plot_performance(df, metrics, mode):
     axes[0].legend()
     axes[0].grid(True, alpha=0.3)
     
-    # 2. Realised vs MTM PnL
-    axes[1].plot(df['time_min'], df['realized_usd'], label='Realised PnL', color='#10B981', alpha=0.8)
-    axes[1].plot(df['time_min'], df['mtm_usd'], label='MTM PnL (Total)', color='#10B981', linestyle=':', linewidth=2)
-    axes[1].set_title('Trading Performance Curve')
+    # 2. Actual MTM vs Mid-to-Mid PnL
+    df['mid_diff'] = df['mid_price'].diff().fillna(0) / 10000.0
+    df['mid_to_mid'] = (df['position'].shift(1).fillna(0) * df['mid_diff']).cumsum()
+    
+    axes[1].plot(df['time_min'], df['mid_to_mid'], label='Theoretical Mid-to-Mid PnL', color='#3B82F6', alpha=0.8)
+    axes[1].plot(df['time_min'], df['mtm_usd'], label='Actual Total MTM PnL', color='#10B981', linewidth=2)
+    axes[1].set_title('Cumulative Performance & Slippage Drag')
     axes[1].set_ylabel('PnL (USD)')
     axes[1].legend()
     axes[1].grid(True, alpha=0.3)
@@ -195,6 +198,8 @@ def plot_performance(df, metrics, mode):
     print(f"Sortino Ratio (ann.):    {metrics['sortino']:.2f}")
     print(f"Max Drawdown:            {metrics['max_drawdown_pct'] * 100:.2f}%")
     print(f"Calmar Ratio:            {metrics['calmar']:.2f}")
+    print(f"Total Trades Executed:   {trade_count:,}")
+    print(f"Total Traded Volume:     {total_volume:,} shares")
     print(f"==================================================\n")
 
 def main():
@@ -216,8 +221,19 @@ def main():
             print("Error: Insufficient data in bar_logs.csv to compute performance metrics.")
             return
             
+        trades_path = "data/trades_log.csv"
+        trade_count = 0
+        total_volume = 0
+        if os.path.exists(trades_path):
+            try:
+                trades_df = pd.read_csv(trades_path)
+                trade_count = len(trades_df)
+                total_volume = trades_df['size'].sum()
+            except Exception as e:
+                print(f"Warning: could not parse trades log: {e}")
+                
         metrics = calculate_metrics(df, bar_sec=args.bar_sec)
-        plot_performance(df, metrics, args.mode)
+        plot_performance(df, metrics, args.mode, trade_count, total_volume)
         analyze_sub_periods(df, bar_sec=args.bar_sec)
 
 if __name__ == "__main__":
