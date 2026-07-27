@@ -36,8 +36,9 @@ class BarEwmaMeanReversionStrategy:
             self.risk_aversion = 0.10
             self.max_position = 50
 
-        # Corridor buffer (shares) to prevent chattering/over-trading
-        self.corridor_buffer = 15
+        # Corridor buffer sizes
+        self.passive_buffer = 15
+        self.aggressive_buffer = 45
 
         # State tracking
         self.ewma_price = None
@@ -153,7 +154,7 @@ class BarEwmaMeanReversionStrategy:
 
         actions = []
 
-        # Prune stale active orders (drifted more than 3 cents away from best bid/ask)
+        # Prune stale active orders (drifted more than 1 cent away from touch)
         for oid, (direction, price, size, status, c_time) in list(self.active_orders.items()):
             # 1. Clean up stale PENDING_CANCEL orders after 20 microseconds flight time
             if status == "PENDING_CANCEL":
@@ -161,12 +162,14 @@ class BarEwmaMeanReversionStrategy:
                     self.active_orders.pop(oid, None)
                 continue
                 
-            # 2. Check if active order is stale and needs cancellation
+            # 2. Check if active order is stale and needs cancellation (symmetric touch tracking)
             is_stale = False
-            if direction == "BUY" and (best_bid - price) > 300:
-                is_stale = True
-            elif direction == "SELL" and (price - best_ask) > 300:
-                is_stale = True
+            if direction == "BUY":
+                if abs(price - best_bid) > 100:  # 1 cent
+                    is_stale = True
+            elif direction == "SELL":
+                if abs(price - best_ask) > 100:  # 1 cent
+                    is_stale = True
                 
             if is_stale:
                 actions.append({
@@ -179,7 +182,7 @@ class BarEwmaMeanReversionStrategy:
                 # Mark as PENDING_CANCEL instead of popping immediately
                 self.active_orders[oid] = (direction, price, size, "PENDING_CANCEL", time_ns)
 
-        # Execute Dawson-based optimal position controller
+        # Execute Dawson-based optimal position controller and asymmetric quoting
         if self.ewma_price is not None and len(self.bar_close_history) > 2:
             deviation = mid_price - self.ewma_price
             mean = sum(self.bar_close_history) / len(self.bar_close_history)
@@ -202,49 +205,83 @@ class BarEwmaMeanReversionStrategy:
             sign = 1.0 if deviation > 0 else -1.0 if deviation < 0 else 0.0
             target_pos = -sign * self.max_position * ratio
             
-            # Define target corridor bounds
-            q_upper = min(self.max_position, target_pos + self.corridor_buffer)
-            q_lower = max(-self.max_position, target_pos - self.corridor_buffer)
+            # 1. Passive Corridor Bounds
+            q_upper_pass = min(self.max_position, target_pos + self.passive_buffer)
+            q_lower_pass = max(-self.max_position, target_pos - self.passive_buffer)
+
+            # 2. Aggressive Corrective Thresholds
+            q_upper_aggr = min(self.max_position, target_pos + self.aggressive_buffer)
+            q_lower_aggr = max(-self.max_position, target_pos - self.aggressive_buffer)
 
             # Calculate virtual position (current position + pending buys - pending sells)
-            # Include PENDING_CANCEL orders so we don't double-submit before they are processed by exchange
             pending_buy_qty = sum(size for (side, price, size, status, t) in self.active_orders.values() if side == "BUY")
             pending_sell_qty = sum(size for (side, price, size, status, t) in self.active_orders.values() if side == "SELL")
             virtual_pos = position + pending_buy_qty - pending_sell_qty
 
-            # Half-width spread filter
-            half_width = (best_ask - best_bid) // 2
-            
-            if abs(deviation) > half_width:
-                # Under-exposed: virtual position is below lower bound corridor. MUST BUY.
-                if virtual_pos < q_lower:
-                    order_size = int(q_lower - virtual_pos)
-                    if order_size > 5:
-                        exec_size = min(100, order_size)
-                        actions.append({
-                            "action": "SUBMIT",
-                            "direction": "BUY",
-                            "price": best_ask,
-                            "size": exec_size,
-                            "order_id": self.next_order_id
-                        })
-                        self.active_orders[self.next_order_id] = ("BUY", best_ask, exec_size, "ACTIVE", 0)
-                        self.next_order_id += 1
+            # Action Mapping based on Asymmetric Quoting & Skewing:
+            if virtual_pos < q_lower_aggr:
+                # Case 1: Critical Short - MUST BUY aggressively (cross the spread)
+                order_size = int(q_lower_pass - virtual_pos)
+                if order_size > 5:
+                    exec_size = min(100, order_size)
+                    actions.append({
+                        "action": "SUBMIT",
+                        "direction": "BUY",
+                        "price": best_ask,
+                        "size": exec_size,
+                        "order_id": self.next_order_id
+                    })
+                    self.active_orders[self.next_order_id] = ("BUY", best_ask, exec_size, "ACTIVE", 0)
+                    self.next_order_id += 1
+                        
+            elif virtual_pos > q_upper_aggr:
+                # Case 2: Critical Long - MUST SELL aggressively (cross the spread)
+                order_size = int(virtual_pos - q_upper_pass)
+                if order_size > 5:
+                    exec_size = min(100, order_size)
+                    actions.append({
+                        "action": "SUBMIT",
+                        "direction": "SELL",
+                        "price": best_bid,
+                        "size": exec_size,
+                        "order_id": self.next_order_id
+                    })
+                    self.active_orders[self.next_order_id] = ("SELL", best_bid, exec_size, "ACTIVE", 0)
+                    self.next_order_id += 1
+                        
+            else:
+                # Case 3: Inside Safe Inventory Corridor - Passive Market Making & Skewing
+                quote_size = 10
+                
+                # Manage Passive Bid placement: Only quote buy if we aren't already leaning too long
+                if virtual_pos <= q_upper_pass:
+                    has_bid = any(side == "BUY" for (side, price, size, status, t) in self.active_orders.values() if status == "ACTIVE")
+                    if not has_bid:
+                        if virtual_pos + quote_size <= self.max_position:
+                            actions.append({
+                                "action": "SUBMIT",
+                                "direction": "BUY",
+                                "price": best_bid,
+                                "size": quote_size,
+                                "order_id": self.next_order_id
+                            })
+                            self.active_orders[self.next_order_id] = ("BUY", best_bid, quote_size, "ACTIVE", 0)
+                            self.next_order_id += 1
 
-                # Over-exposed: virtual position is above upper bound corridor. MUST SELL.
-                elif virtual_pos > q_upper:
-                    order_size = int(virtual_pos - q_upper)
-                    if order_size > 5:
-                        exec_size = min(100, order_size)
-                        actions.append({
-                            "action": "SUBMIT",
-                            "direction": "SELL",
-                            "price": best_bid,
-                            "size": exec_size,
-                            "order_id": self.next_order_id
-                        })
-                        self.active_orders[self.next_order_id] = ("SELL", best_bid, exec_size, "ACTIVE", 0)
-                        self.next_order_id += 1
+                # Manage Passive Ask placement: Only quote sell if we aren't already leaning too short
+                if virtual_pos >= q_lower_pass:
+                    has_ask = any(side == "SELL" for (side, price, size, status, t) in self.active_orders.values() if status == "ACTIVE")
+                    if not has_ask:
+                        if virtual_pos - quote_size >= -self.max_position:
+                            actions.append({
+                                "action": "SUBMIT",
+                                "direction": "SELL",
+                                "price": best_ask,
+                                "size": quote_size,
+                                "order_id": self.next_order_id
+                            })
+                            self.active_orders[self.next_order_id] = ("SELL", best_ask, quote_size, "ACTIVE", 0)
+                            self.next_order_id += 1
 
         return actions
 

@@ -125,7 +125,7 @@ let match_with_market_execution book (exec: historical_order_execution) =
   let exec_start = exec.queue_position in
   let exec_end = exec_start + exec.executed_size in
   
-  let target_map = match exec.direction with Sell -> book.asks | Buy -> book.bids in
+  let target_map = match exec.direction with Buy -> book.asks | Sell -> book.bids in
   match PriceMap.find_opt exec.price target_map with
   | None -> (book, [])
   | Some q ->
@@ -173,7 +173,7 @@ let match_with_market_execution book (exec: historical_order_execution) =
         else PriceMap.add exec.price new_q target_map
       in
       let new_book = match exec.direction with
-        | Sell -> { book with asks = new_target_map; pnl = new_pnl; position = new_pos }
-        | Buy -> { book with bids = new_target_map; pnl = new_pnl; position = new_pos }
+        | Buy -> { book with asks = new_target_map; pnl = new_pnl; position = new_pos }
+        | Sell -> { book with bids = new_target_map; pnl = new_pnl; position = new_pos }
       in
       (new_book, reports)

@@ -1,0 +1,96 @@
+import datetime
+import os
+import struct
+import sys
+import argparse
+
+try:
+    import databento as db
+except ImportError:
+    print("Error: 'databento' SDK is not installed. Please run: pip install databento")
+    sys.exit(1)
+
+def convert_to_tvms(client, symbol, date_str, output_path):
+    # Parse date
+    date = datetime.datetime.strptime(date_str, "%Y-%m-%d")
+    start = datetime.datetime.combine(date, datetime.time.min)
+    end = datetime.datetime.combine(date, datetime.time.max)
+
+    print(f"Fetching Databento MBP-10 data for {symbol} on {date_str}...")
+    
+    # Fetch historical order book data (MBP-10) from Nasdaq (XNAS.ITCH)
+    data = client.timeseries.get_range(
+        dataset="XNAS.ITCH",
+        schema="mbp-10",
+        symbols=symbol,
+        start=start.isoformat(),
+        end=end.isoformat(),
+    )
+    
+    # Get the midnight epoch timestamp in nanoseconds
+    midnight_epoch = int(start.timestamp() * 1_000_000_000)
+
+    print(f"Serializing to binary TVMS format at {output_path}...")
+    
+    with open(output_path, "wb") as f:
+        # 1. Header (13 bytes)
+        # "TVMS" magic (4 bytes), Version 1 (1 byte), Midnight Epoch (8 bytes)
+        f.write(b"TVMS")
+        f.write(struct.pack("=Bq", 1, midnight_epoch))
+
+        # 2. Initial order book counts (set to 0 since we stream incremental updates from the start)
+        f.write(struct.pack("=i", 0))  # num_asks
+        f.write(struct.pack("=i", 0))  # num_bids
+
+        # 3. Stream tick messages (34 bytes each)
+        msg_count = 0
+        
+        # Iterate over order book records
+        for record in data:
+            # Databento records have timestamp (ts_event), order price, size, action, and side
+            # Action mappings: 'A' = Add (Submit), 'C' = Cancel, 'D' = Delete, 'F' = Fill (ExecuteVisible)
+            action_char = chr(record.action) if hasattr(record, 'action') else 'A'
+            event_type = (
+                1 if action_char == 'A' else
+                2 if action_char == 'C' else
+                3 if action_char == 'D' else
+                4 if action_char == 'F' else
+                0
+            )
+            if event_type == 0:
+                continue
+
+            side_char = chr(record.side) if hasattr(record, 'side') else 'B'
+            side = 1 if side_char == 'B' else -1
+
+            time_ns = record.ts_event - midnight_epoch
+            order_id = record.order_id if hasattr(record, 'order_id') else msg_count
+            size = record.size
+            # Databento prices are scaled by 1e9, TVMS uses price scaled by 1e4 (cents * 100)
+            price = int(record.price / 100_000)
+
+            # 34-byte message format:
+            # Event type (1 byte), Side (1 byte), time_ns (8 bytes), id (8 bytes), size (8 bytes), price (8 bytes)
+            f.write(struct.pack("=Bbqqq", event_type, side, time_ns, order_id, size, price))
+            msg_count += 1
+
+    print(f"Successfully created TVMS file: {output_path} ({msg_count} records).")
+
+def main():
+    parser = argparse.ArgumentParser(description="Download and compile Databento MBP-10 data to TVMS format")
+    parser.add_argument("symbol", help="Ticker symbol (e.g. AAPL)")
+    parser.add_argument("date", help="Date in YYYY-MM-DD format")
+    parser.add_argument("output", help="Output path (e.g. data/AAPL_2025-03-01.tvms)")
+    
+    args = parser.parse_args()
+    
+    api_key = os.getenv("DATABENTO_API_KEY")
+    if not api_key:
+        print("Error: DATABENTO_API_KEY environment variable is not set.")
+        sys.exit(1)
+        
+    client = db.Historical(key=api_key)
+    convert_to_tvms(client, args.symbol, args.date, args.output)
+
+if __name__ == "__main__":
+    main()
