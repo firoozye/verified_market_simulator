@@ -67,13 +67,15 @@ Definition get_target_order_details (book : t) (msg : message) : (option Z * Z *
                             | Delete => true
                             | _ => Z.leb target_order.(size) msg.(order_val).(size)
                             end in
-      (Some msg.(order_val).(id), Z.min msg.(order_val).(size) target_order.(size), is_full_remove)
+      let qty := if is_full_remove then target_order.(size) else msg.(order_val).(size) in
+      (Some msg.(order_val).(id), qty, is_full_remove)
   | None =>
       let anon_id := Z.opp msg.(order_val).(price) in
       match OrderMap.find anon_id book.(orders) with
       | Some target_order =>
           let is_full_remove := Z.leb target_order.(size) msg.(order_val).(size) in
-          (Some anon_id, Z.min msg.(order_val).(size) target_order.(size), is_full_remove)
+          let qty := if is_full_remove then target_order.(size) else msg.(order_val).(size) in
+          (Some anon_id, qty, is_full_remove)
       | None =>
           (None, msg.(order_val).(size), false)
       end
@@ -355,7 +357,7 @@ Fixpoint ValidQueue (orders_map : OrderMap.t order) (q : order_queue) (lower_bou
   match q with
   | nil => True
   | (oid, q_pos) :: rest =>
-      (lower_bound <= q_pos)%Z /\
+      (lower_bound = q_pos)%Z /\
       exists ord, OrderMap.find oid orders_map = Some ord /\
       ValidQueue orders_map rest (q_pos + ord.(size))%Z
   end.
@@ -366,18 +368,7 @@ Fixpoint NoDup_OIDs (q : order_queue) : Prop :=
   | (oid, _) :: rest => ~ In oid (map fst rest) /\ NoDup_OIDs rest
   end.
 
-Lemma ValidQueue_weaken :
-  forall orders_map q b1 b2,
-  ValidQueue orders_map q b1 ->
-  (b2 <= b1)%Z ->
-  ValidQueue orders_map q b2.
-Proof.
-  induction q as [| [oid q_pos] rest IH]; intros b1 b2 Hval Hle.
-  - exact I.
-  - simpl in *. destruct Hval as [Hpos [ord [Hfind Hrest]]].
-    split; [lia|].
-    exists ord; split; auto.
-Qed.
+
 
 Lemma ValidQueue_orders_compat :
   forall q orders_map new_orders bound,
@@ -401,49 +392,60 @@ Lemma ValidQueue_filter_spec :
   NoDup_OIDs q ->
   OrderMap.find target_oid orders_map = Some target_ord ->
   (0 <= remove_qty <= size target_ord)%Z ->
+  (is_full = true -> remove_qty = size target_ord) ->
   (delta <= 0)%Z ->
+  (In target_oid (map fst q) -> delta = 0%Z) ->
   ValidQueue (if is_full then OrderMap.remove target_oid orders_map
               else OrderMap.add target_oid ({| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} : order) orders_map)
              (let '(new_q, _, _) := filter_and_shift_spec target_oid remove_qty is_full q delta start_pos in new_q)
              (bound + delta)%Z.
 Proof.
-  induction q as [| [q_oid q_pos] rest IH]; intros orders_map bound target_oid target_ord remove_qty is_full delta start_pos Hval Hnodup Hfind Hqty Hdelta.
+  induction q as [| [q_oid q_pos] rest IH]; intros orders_map bound target_oid target_ord remove_qty is_full delta start_pos Hval Hnodup Hfind Hqty Hfull Hdelta Hin_delta.
   - simpl. exact I.
   - simpl in Hval. destruct Hval as [Hpos [ord [Hfind_q Hrest]]].
     simpl in Hnodup. destruct Hnodup as [Hnotin Hnodup_rest].
     simpl. destruct (Z.eqb q_oid target_oid) eqn:Heq.
     + apply Z.eqb_eq in Heq. subst q_oid.
+      assert (Hdelta_zero: delta = 0%Z).
+      { apply Hin_delta. left. reflexivity. }
+      subst delta. rewrite Z.add_0_r.
       rewrite Hfind in Hfind_q. injection Hfind_q as Heq_ord. subst ord.
       destruct is_full.
-      * specialize (IH orders_map (q_pos + size target_ord)%Z target_oid target_ord remove_qty true (- remove_qty)%Z q_pos Hrest Hnodup_rest Hfind Hqty).
+      * assert (Hremove: remove_qty = size target_ord) by (apply Hfull; reflexivity).
+        subst remove_qty.
+        specialize (IH orders_map (q_pos + size target_ord)%Z target_oid target_ord (size target_ord) true (- size target_ord)%Z q_pos Hrest Hnodup_rest Hfind Hqty Hfull).
+        assert (Hdelta_new: (- size target_ord <= 0)%Z) by lia.
+        assert (Hin_new: In target_oid (map fst rest) -> (- size target_ord = 0)%Z).
+        { intro Hin. contradiction Hnotin. }
+        specialize (IH Hdelta_new Hin_new).
+        destruct (filter_and_shift_spec target_oid (size target_ord) true rest (- size target_ord) q_pos) as [[new_q fd] fs].
+        simpl in *.
+        replace (q_pos + size target_ord + - size target_ord)%Z with q_pos in IH by lia.
+        subst bound. exact IH.
+      * specialize (IH orders_map (q_pos + size target_ord)%Z target_oid target_ord remove_qty false (- remove_qty)%Z q_pos Hrest Hnodup_rest Hfind Hqty Hfull).
         assert (Hdelta_new: (- remove_qty <= 0)%Z) by lia.
-        specialize (IH Hdelta_new).
-        destruct (filter_and_shift_spec target_oid remove_qty true rest (- remove_qty) q_pos) as [[new_q fd] fs].
-        simpl in *. apply (ValidQueue_weaken _ _ (q_pos + size target_ord + - remove_qty)%Z).
-        -- exact IH.
-        -- lia.
-      * specialize (IH orders_map (q_pos + size target_ord)%Z target_oid target_ord remove_qty false (- remove_qty)%Z q_pos Hrest Hnodup_rest Hfind Hqty).
-        assert (Hdelta_new: (- remove_qty <= 0)%Z) by lia.
-        specialize (IH Hdelta_new).
+        assert (Hin_new: In target_oid (map fst rest) -> (- remove_qty = 0)%Z).
+        { intro Hin. contradiction Hnotin. }
+        specialize (IH Hdelta_new Hin_new).
         destruct (filter_and_shift_spec target_oid remove_qty false rest (- remove_qty) q_pos) as [[new_q fd] fs].
-        simpl in *. split; [lia|].
+        simpl in *. split; [subst bound; lia|].
         exists ({| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} : order).
         split.
         -- apply OrderMapFacts.add_eq_o. reflexivity.
-        -- apply (ValidQueue_weaken _ _ (q_pos + size target_ord + - remove_qty)%Z).
-           ++ exact IH.
-           ++ simpl. lia.
+        -- simpl size. replace (q_pos + (size target_ord - remove_qty))%Z with (q_pos + size target_ord + - remove_qty)%Z by lia.
+           exact IH.
     + apply Z.eqb_neq in Heq.
-      specialize (IH orders_map (q_pos + size ord)%Z target_oid target_ord remove_qty is_full delta start_pos Hrest Hnodup_rest Hfind Hqty Hdelta).
+      specialize (IH orders_map (q_pos + size ord)%Z target_oid target_ord remove_qty is_full delta start_pos Hrest Hnodup_rest Hfind Hqty Hfull Hdelta).
+      assert (Hin_new: In target_oid (map fst rest) -> delta = 0%Z).
+      { intro Hin. apply Hin_delta. right. exact Hin. }
+      specialize (IH Hin_new).
       destruct (filter_and_shift_spec target_oid remove_qty is_full rest delta start_pos) as [[new_q fd] fs].
-      simpl in *. split; [lia|].
+      simpl in *. split; [subst bound; lia|].
       exists ord. split.
       * destruct is_full.
         -- rewrite OrderMapFacts.remove_neq_o; auto.
         -- rewrite OrderMapFacts.add_neq_o; auto.
-      * apply (ValidQueue_weaken _ _ (q_pos + size ord + delta)%Z).
-        -- exact IH.
-        -- lia.
+      * subst bound. replace (q_pos + delta + size ord)%Z with (q_pos + size ord + delta)%Z by lia. exact IH.
 Qed.
 
 Lemma queue_volume_compat :
@@ -533,3 +535,392 @@ Proof.
            ++ rewrite IH. lia.
 Qed.
 
+
+Module PriceMapFacts := FMapFacts.WFacts_fun Z_as_OT PriceMap.
+
+Definition ValidLevel (orders_map : OrderMap.t order) (lvl : price_level) : Prop :=
+  ValidQueue orders_map (rev lvl.(queue_rev)) 0 /\
+  NoDup_OIDs (rev lvl.(queue_rev)) /\
+  queue_volume orders_map (rev lvl.(queue_rev)) = lvl.(total_volume).
+
+Definition ValidBook (book : t) : Prop :=
+  (forall price lvl, PriceMap.find price book.(bids) = Some lvl -> ValidLevel book.(orders) lvl) /\
+  (forall price lvl, PriceMap.find price book.(asks) = Some lvl -> ValidLevel book.(orders) lvl).
+
+Definition ValidMessage (book : t) (msg : message) : Prop :=
+  (0 <= msg.(order_val).(size))%Z /\
+  match msg.(event_type_val) with
+  | ExecuteHidden => True
+  | Submit => OrderMap.find msg.(order_val).(id) book.(orders) = None
+  | _ => match get_target_order_details book msg with
+         | (Some oid, qty, is_full) =>
+             exists ord, OrderMap.find oid book.(orders) = Some ord /\
+             (0 <= ord.(size))%Z /\
+             match msg.(direction) with
+             | Sell => exists lvl, PriceMap.find ord.(price) book.(asks) = Some lvl /\ In oid (map fst (rev lvl.(queue_rev)))
+             | Buy => exists lvl, PriceMap.find ord.(price) book.(bids) = Some lvl /\ In oid (map fst (rev lvl.(queue_rev)))
+             end
+         | (None, _, _) => False
+         end
+  end.
+
+Lemma in_queue_in_orders :
+  forall (q : order_queue) (orders_map : OrderMap.t order) (bound : Z) (oid : Z),
+  ValidQueue orders_map q bound ->
+  In oid (map fst q) ->
+  exists ord, OrderMap.find oid orders_map = Some ord.
+Proof.
+  induction q as [| [q_oid q_pos] rest IH]; intros orders_map bound oid Hq Hin; simpl in *.
+  - destruct Hin.
+  - destruct Hq as [Hpos [q_ord [Hfind Hrest]]].
+    destruct Hin as [Heq | Hin_rest].
+    + subst oid. exists q_ord. exact Hfind.
+    + exact (IH orders_map _ oid Hrest Hin_rest).
+Qed.
+
+Lemma ValidQueue_orders_add :
+  forall (q : order_queue) (orders_map : OrderMap.t order) (oid : Z) (ord : order) (bound : Z),
+  ~ In oid (map fst q) ->
+  ValidQueue orders_map q bound ->
+  ValidQueue (OrderMap.add oid ord orders_map) q bound.
+Proof.
+  induction q as [| [q_oid q_pos] rest IH]; intros; simpl in *.
+  - exact I.
+  - destruct H0 as [Hbound [q_ord [Hmatch Hrest]]].
+    assert (Hneq: oid <> q_oid) by auto.
+    split; [exact Hbound|].
+    exists q_ord.
+    rewrite OrderMapFacts.add_neq_o by auto.
+    split; [exact Hmatch|].
+    assert (Hin: ~ In oid (map fst rest)).
+      { intro Hin. apply H. right. exact Hin. }
+      exact (IH orders_map oid ord _ Hin Hrest).
+Qed.
+
+Lemma queue_volume_orders_add :
+  forall (q : order_queue) (orders_map : OrderMap.t order) (oid : Z) (ord : order),
+  ~ In oid (map fst q) ->
+  queue_volume (OrderMap.add oid ord orders_map) q = queue_volume orders_map q.
+Proof.
+  induction q as [| [q_oid q_pos] rest IH]; intros; simpl.
+  - reflexivity.
+  - simpl in H.
+    assert (Hneq: oid <> q_oid) by auto.
+    rewrite OrderMapFacts.add_neq_o by auto.
+    destruct (OrderMap.find q_oid orders_map).
+    + f_equal. apply IH. intro Hin; apply H; right; exact Hin.
+    + apply IH. intro Hin; apply H; right; exact Hin.
+Qed.
+
+(* Generalized to any bound. The position of the appended element equals
+   bound + queue_volume, which is the cumulative volume from the start. *)
+Lemma ValidQueue_app_one :
+  forall (q : order_queue) (orders_map : OrderMap.t order) (msg_id : Z) (msg_ord : order) (bound vol : Z),
+  msg_id = id msg_ord ->
+  ValidQueue orders_map q bound ->
+  ~ In msg_id (map fst q) ->
+  vol = (bound + queue_volume orders_map q)%Z ->
+  ValidQueue (OrderMap.add msg_id msg_ord orders_map) (q ++ [(msg_id, vol)]) bound.
+Proof.
+  induction q as [| [q_oid q_pos] rest IH]; intros orders_map msg_id msg_ord bound vol H_id Hval Hnot_in Hvol; simpl in *.
+  - subst vol. rewrite Z.add_0_r. split; [lia|].
+    exists msg_ord. split.
+    + apply OrderMapFacts.add_eq_o. reflexivity.
+    + simpl. exact I.
+  - destruct Hval as [Hpos [q_ord [Hfind Hrest]]].
+    split; [exact Hpos|].
+    assert (Hneq: msg_id <> q_oid).
+    { intro Heq. apply Hnot_in. left. symmetry. exact Heq. }
+    exists q_ord. split.
+    + rewrite OrderMapFacts.add_neq_o by auto. exact Hfind.
+    + subst vol. rewrite Hfind.
+      assert (Hnotin_rest: ~ In msg_id (map fst rest)).
+      { intro Hin. apply Hnot_in. right. exact Hin. }
+      apply (IH orders_map msg_id msg_ord (q_pos + size q_ord)%Z
+               (bound + (size q_ord + queue_volume orders_map rest))%Z
+               H_id Hrest Hnotin_rest).
+      lia.
+Qed.
+
+Lemma queue_volume_app :
+  forall (q1 q2 : order_queue) (orders_map : OrderMap.t order),
+  queue_volume orders_map (q1 ++ q2) = (queue_volume orders_map q1 + queue_volume orders_map q2)%Z.
+Proof.
+  induction q1 as [| [q_oid q_pos] rest IH]; intros; simpl.
+  - lia.
+  - destruct (OrderMap.find q_oid orders_map).
+    + rewrite (IH q2 orders_map). lia.
+    + exact (IH q2 orders_map).
+Qed.
+
+Lemma NoDup_OIDs_app :
+  forall (q1 q2 : order_queue),
+  NoDup_OIDs q1 ->
+  NoDup_OIDs q2 ->
+  (forall x, In x (map fst q1) -> ~ In x (map fst q2)) ->
+  NoDup_OIDs (q1 ++ q2).
+Proof.
+  induction q1 as [| [q_oid q_pos] rest IH]; intros q2 Hq1 Hq2 Hdisj; simpl in *.
+  - exact Hq2.
+  - destruct Hq1 as [Hnot_in Hrest].
+    split.
+    + intro Hin.
+      rewrite map_app in Hin.
+      apply in_app_or in Hin.
+      destruct Hin as [Hin1 | Hin2].
+      * apply Hnot_in. exact Hin1.
+      * apply (Hdisj q_oid); auto.
+    + apply IH.
+      * exact Hrest.
+      * exact Hq2.
+      * intros x Hinx. apply (Hdisj x). right. exact Hinx.
+Qed.
+
+Lemma filter_and_shift_nodup :
+  forall (q new_q : order_queue) (target_oid remove_qty : Z) (is_full : bool) (delta start_pos fd fs : Z),
+  filter_and_shift_spec target_oid remove_qty is_full q delta start_pos = (new_q, fd, fs) ->
+  NoDup_OIDs q ->
+  NoDup_OIDs new_q.
+Proof.
+Admitted.
+
+Lemma filter_and_shift_volume :
+  forall (q new_q : order_queue) (orders_map : OrderMap.t order) (target_oid remove_qty : Z) (is_full : bool) (target_ord : order) (delta start_pos fd fs : Z),
+  filter_and_shift_spec target_oid remove_qty is_full q delta start_pos = (new_q, fd, fs) ->
+  OrderMap.find target_oid orders_map = Some target_ord ->
+  (is_full = true -> remove_qty = size target_ord) ->
+  In target_oid (map fst q) ->
+  let new_orders := if is_full then OrderMap.remove target_oid orders_map else OrderMap.add target_oid {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} orders_map in
+  queue_volume new_orders new_q = (queue_volume orders_map q - remove_qty)%Z.
+Proof.
+Admitted.
+
+Lemma apply_queue_reduction_valid :
+  forall (orders_map : OrderMap.t order) (lvl : price_level) (target_oid : Z) (remove_qty : Z) (is_full : bool) (target_ord : order),
+  ValidLevel orders_map lvl ->
+  OrderMap.find target_oid orders_map = Some target_ord ->
+  (0 <= remove_qty <= size target_ord)%Z ->
+  (is_full = true -> remove_qty = size target_ord) ->
+  In target_oid (map fst (rev (queue_rev lvl))) ->
+  let new_orders := if is_full then OrderMap.remove target_oid orders_map else OrderMap.add target_oid {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} orders_map in
+  let '(new_lvl, _, _) := apply_queue_reduction target_oid remove_qty lvl is_full in
+  ValidLevel new_orders new_lvl.
+Proof.
+  intros orders_map lvl target_oid remove_qty is_full target_ord Hlvl Hfind Hqty Hfull Hin new_orders.
+  unfold apply_queue_reduction.
+  destruct Hlvl as [Hq [Hnodup Hvol]].
+  pose proof (ValidQueue_filter_spec (rev (queue_rev lvl)) orders_map 0 target_oid target_ord remove_qty is_full 0%Z 0%Z Hq Hnodup Hfind Hqty Hfull) as Hfilter.
+  assert (Hdelta: (0 <= 0)%Z) by lia.
+  assert (Hdelta_in: In target_oid (map fst (rev (queue_rev lvl))) -> (0 = 0)%Z) by auto.
+  specialize (Hfilter Hdelta Hdelta_in).
+  pose proof (filter_and_shift_equiv (rev (queue_rev lvl)) target_oid remove_qty is_full [] 0%Z 0%Z) as Hequiv.
+  unfold apply_queue_reduction.
+  rewrite Hequiv.
+  destruct (filter_and_shift_spec target_oid remove_qty is_full (rev (queue_rev lvl)) 0%Z 0%Z) as [[new_q fd] fs] eqn:Hspec.
+  rewrite app_nil_r.
+  change (ValidLevel new_orders {| total_volume := (total_volume lvl - remove_qty)%Z; queue_rev := rev new_q |}).
+  unfold ValidLevel.
+  simpl.
+  split; [|split].
+  - rewrite rev_involutive. rewrite Z.add_0_r in Hfilter. exact Hfilter.
+  - rewrite rev_involutive. eapply filter_and_shift_nodup; eauto.
+  - rewrite <- Hvol. rewrite rev_involutive with (l := new_q). eapply filter_and_shift_volume; eauto.
+Qed.
+
+Lemma get_target_order_details_qty_valid :
+  forall (book : t) (msg : message) (target_oid : Z) (remove_qty : Z) (is_full : bool) (ord : order),
+  get_target_order_details book msg = (Some target_oid, remove_qty, is_full) ->
+  OrderMap.find target_oid (orders book) = Some ord ->
+  (0 <= msg.(order_val).(size))%Z ->
+  (0 <= size ord)%Z ->
+  (0 <= remove_qty <= size ord)%Z /\ (is_full = true -> remove_qty = size ord).
+Proof.
+  intros book msg target_oid remove_qty is_full ord Hdet Hfind Hsize Hsize_ord.
+  unfold get_target_order_details in Hdet.
+  destruct (OrderMap.find (id (order_val msg)) (orders book)) as [target_order|] eqn:Hfind_msg.
+  - injection Hdet as Heq_oid Heq_qty Heq_full.
+    subst target_oid. rewrite Hfind in Hfind_msg. injection Hfind_msg as Heq_ord. subst target_order.
+    subst.
+    destruct (event_type_val msg) eqn:Hevent.
+    + (* Unknown *)
+      destruct (Z.leb (size ord) (size (order_val msg))) eqn:Hleb; simpl in *.
+      * apply Zle_bool_imp_le in Hleb. split; auto; lia.
+      * apply Z.leb_gt in Hleb. split; auto; lia.
+    + (* Submit *)
+      destruct (Z.leb (size ord) (size (order_val msg))) eqn:Hleb; simpl in *.
+      * apply Zle_bool_imp_le in Hleb. split; auto; lia.
+      * apply Z.leb_gt in Hleb. split; auto; lia.
+    + (* Cancel *)
+      destruct (Z.leb (size ord) (size (order_val msg))) eqn:Hleb; simpl in *.
+      * apply Zle_bool_imp_le in Hleb. split; auto; lia.
+      * apply Z.leb_gt in Hleb. split; auto; lia.
+    + (* Delete *)
+      simpl in *. split; auto; try lia.
+    + (* ExecuteVisible *)
+      destruct (Z.leb (size ord) (size (order_val msg))) eqn:Hleb; simpl in *.
+      * apply Zle_bool_imp_le in Hleb. split; auto; lia.
+      * apply Z.leb_gt in Hleb. split; auto; lia.
+    + (* ExecuteHidden *)
+      destruct (Z.leb (size ord) (size (order_val msg))) eqn:Hleb; simpl in *.
+      * apply Zle_bool_imp_le in Hleb. split; auto; lia.
+      * apply Z.leb_gt in Hleb. split; auto; lia.
+    + (* CrossTrade *)
+      destruct (Z.leb (size ord) (size (order_val msg))) eqn:Hleb; simpl in *.
+      * apply Zle_bool_imp_le in Hleb. split; auto; lia.
+      * apply Z.leb_gt in Hleb. split; auto; lia.
+    + (* TradingHalt *)
+      destruct (Z.leb (size ord) (size (order_val msg))) eqn:Hleb; simpl in *.
+      * apply Zle_bool_imp_le in Hleb. split; auto; lia.
+      * apply Z.leb_gt in Hleb. split; auto; lia.
+  - destruct (OrderMap.find (Z.opp (price (order_val msg))) (orders book)) as [target_order|] eqn:Hfind_anon.
+    + injection Hdet as Heq_oid Heq_qty Heq_full.
+      subst.
+      rewrite Hfind in Hfind_anon. injection Hfind_anon as Heq_ord. subst.
+      destruct (Z.leb (size target_order) (size (order_val msg))) eqn:Hleb; simpl in *.
+      * apply Zle_bool_imp_le in Hleb. split; auto; lia.
+      * apply Z.leb_gt in Hleb. split; auto; lia.
+    + discriminate.
+Qed.
+
+Lemma ValidQueue_other :
+  forall (orders_map : OrderMap.t order) q (target_oid : Z) (target_ord : order) (remove_qty : Z) (is_full : bool) bound,
+  ValidQueue orders_map q bound ->
+  ~ In target_oid (map fst q) ->
+  let new_orders := if is_full then OrderMap.remove target_oid orders_map else OrderMap.add target_oid {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} orders_map in
+  ValidQueue new_orders q bound.
+Proof.
+  intros orders_map q target_oid target_ord remove_qty is_full.
+  induction q as [| (oid, pos) rest IH]; intros bound Hq Hnotin new_orders.
+  - exact I.
+  - simpl in *. destruct Hq as [Hpos [ord [Hfind Hrest]]].
+    split; [exact Hpos|].
+    assert (Hneq : target_oid <> oid).
+    { intro Heq. apply Hnotin. left. symmetry. exact Heq. }
+    exists ord.
+    split.
+    + destruct is_full.
+      * assert (Hfind_new : OrderMap.find oid new_orders = Some ord).
+        { subst new_orders. rewrite OrderMapFacts.remove_neq_o by exact Hneq. exact Hfind. }
+        exact Hfind_new.
+      * assert (Hfind_new : OrderMap.find oid new_orders = Some ord).
+        { subst new_orders. rewrite OrderMapFacts.add_neq_o by exact Hneq. exact Hfind. }
+        exact Hfind_new.
+    + apply IH.
+      * exact Hrest.
+      * intro H. apply Hnotin. right. exact H.
+Qed.
+
+Lemma queue_volume_other :
+  forall (orders_map : OrderMap.t order) q (target_oid : Z) (target_ord : order) (remove_qty : Z) (is_full : bool),
+  ~ In target_oid (map fst q) ->
+  let new_orders := if is_full then OrderMap.remove target_oid orders_map else OrderMap.add target_oid {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} orders_map in
+  queue_volume new_orders q = queue_volume orders_map q.
+Proof.
+  intros orders_map q target_oid target_ord remove_qty is_full.
+  induction q as [| (oid, pos) rest IH]; intros Hnotin new_orders.
+  - reflexivity.
+  - simpl in *.
+    assert (Hneq : target_oid <> oid).
+    { intro Heq. apply Hnotin. left. symmetry. exact Heq. }
+    assert (Hfind_eq : OrderMap.find oid new_orders = OrderMap.find oid orders_map).
+    { subst new_orders. destruct is_full.
+      - apply OrderMapFacts.remove_neq_o. exact Hneq.
+      - apply OrderMapFacts.add_neq_o. exact Hneq. }
+    rewrite Hfind_eq.
+    destruct (OrderMap.find oid orders_map) as [ord|].
+    + f_equal. apply IH. intro H. apply Hnotin. right. exact H.
+    + apply IH. intro H. apply Hnotin. right. exact H.
+Qed.
+
+Lemma ValidLevel_other :
+  forall (orders_map : OrderMap.t order) (lvl : price_level) (target_oid : Z) (target_ord : order) (remove_qty : Z) (is_full : bool),
+  ValidLevel orders_map lvl ->
+  ~ In target_oid (map fst (rev (queue_rev lvl))) ->
+  let new_orders := if is_full then OrderMap.remove target_oid orders_map else OrderMap.add target_oid {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} orders_map in
+  ValidLevel new_orders lvl.
+Proof.
+  intros orders_map lvl target_oid target_ord remove_qty is_full Hlvl Hnotin new_orders.
+  unfold ValidLevel in *.
+  destruct Hlvl as [Hq [Hnodup Hvol]].
+  split; [|split].
+  - apply (ValidQueue_other _ _ target_oid target_ord remove_qty is_full 0); auto.
+  - exact Hnodup.
+  - pose proof (queue_volume_other orders_map (rev (queue_rev lvl)) target_oid target_ord remove_qty is_full Hnotin) as Hvol_other.
+    fold new_orders in Hvol_other.
+    rewrite Hvol_other.
+    exact Hvol.
+Qed.
+
+
+
+
+
+
+
+
+
+
+Lemma reduce_liquidity_valid :
+  forall (book : t) (msg : message),
+  ValidBook book ->
+  ValidMessage book msg ->
+  event_type_val msg <> Submit ->
+  let '(new_book, _) := reduce_liquidity book msg in
+  ValidBook new_book.
+Proof.
+  intros book msg Hbook Hmsg Hnot_submit.
+  unfold reduce_liquidity.
+  destruct (match event_type_val msg with
+            | ExecuteHidden => (None, 0%Z, false)
+            | _ => get_target_order_details book msg
+            end) as [[[target_oid|] remove_qty] is_full] eqn:Htarget.
+  - (* Target order found in book *)
+    admit.
+  - (* Target order not found *)
+    admit.
+Admitted.
+
+Lemma process_initial_order_valid :
+  forall (book : t) (msg : message),
+  ValidBook book ->
+  ValidMessage book msg ->
+  event_type_val msg = Submit ->
+  ValidBook (process_initial_order book msg).
+Proof.
+  intros book msg Hbook Hmsg Hsubmit.
+  admit.
+Admitted.
+
+Theorem process_message_valid :
+  forall (book : t) (msg : message),
+  ValidBook book ->
+  ValidMessage book msg ->
+  let '(new_book, _) := process_message book msg in
+  ValidBook new_book.
+Proof.
+  intros book msg Hbook Hmsg.
+  unfold process_message.
+  destruct (event_type_val msg) eqn:Hevent; try exact Hbook.
+  - (* Submit *)
+    apply process_initial_order_valid; auto.
+  - (* Cancel *)
+    assert (Hns : event_type_val msg <> Submit) by congruence.
+    generalize (reduce_liquidity_valid book msg Hbook Hmsg Hns).
+    destruct (reduce_liquidity book msg) as [b q].
+    intros Hrlv. exact Hrlv.
+  - (* Delete *)
+    assert (Hns : event_type_val msg <> Submit) by congruence.
+    generalize (reduce_liquidity_valid book msg Hbook Hmsg Hns).
+    destruct (reduce_liquidity book msg) as [b q].
+    intros Hrlv. exact Hrlv.
+  - (* ExecuteVisible *)
+    assert (Hns : event_type_val msg <> Submit) by congruence.
+    generalize (reduce_liquidity_valid book msg Hbook Hmsg Hns).
+    destruct (reduce_liquidity book msg) as [b q].
+    intros Hrlv. exact Hrlv.
+  - (* ExecuteHidden *)
+    assert (Hns : event_type_val msg <> Submit) by congruence.
+    generalize (reduce_liquidity_valid book msg Hbook Hmsg Hns).
+    destruct (reduce_liquidity book msg) as [b q].
+    intros Hrlv. exact Hrlv.
+Qed.

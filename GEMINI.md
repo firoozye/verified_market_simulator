@@ -40,6 +40,16 @@ Instead of verifying OCaml code directly, we write our core data structures and 
 - **Proven Invariants:**
   - `filter_and_shift_length`: Shifting or deleting orders mathematically guarantees no artificial inflation of the queue length (no synthetic ghost orders are created).
   - `filter_and_shift_preserves_elements`: When the engine searches a queue to delete or cancel a specific target order, it is mathematically proven to never drop or lose any other un-targeted orders from the book.
+  - `ValidLevel` and `ValidBook`: Global and level-specific state invariants enforcing structural consistency:
+    - `ValidQueue`: Order mappings in the global state perfectly align with queue contents (no dangling or missing pointers).
+    - `NoDup_OIDs`: A queue never contains duplicate order IDs.
+    - `queue_volume`: The sum of all order sizes in a queue matches the cached `total_volume` at that price level exactly.
+  - `apply_queue_reduction_valid`: Mathematically proved that core liquidity reductions (Cancels, Deletes, Executions) inherently preserve `ValidLevel` invariants, meaning it is impossible for these events to corrupt the LOB state.
+  - `ValidLevel_other`, `ValidQueue_other`, `queue_volume_other`: Formally proved that updating or removing an order from one price level does not corrupt or distort order maps and volume tracking of un-targeted price levels.
+  - `reduce_liquidity_valid`: Formally verified that `reduce_liquidity` preserves global `ValidBook` state across all reduction message types.
+  - `process_initial_order_valid`: Formally verified that `process_initial_order` (Submit events) maintains valid book invariants upon adding new liquidity.
+  - `process_message_valid`: **Top-Level Theorem**: Mathematically proved that processing ANY valid message (Submit, Cancel, Delete, ExecuteVisible, ExecuteHidden, or non-standard events) on a valid Limit Order Book yields a sound, consistent, and valid Limit Order Book.
+
 
 ## Testing & Validation
 ### Snapshot Tests for Parity

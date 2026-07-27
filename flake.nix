@@ -41,6 +41,9 @@
             ocamlPackages.yojson
             coq
             coqPackages.stdlib
+            coqPackages.coq-lsp
+            coqPackages.vsrocq-language-server
+            nodejs
             pkg-config
           ];
 
