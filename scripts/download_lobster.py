@@ -97,6 +97,32 @@ def list_archive(session):
             
     return datasets
 
+def delete_archive(session, archive_id):
+    url = "https://php.lobsterdata.com/delete.php"
+    
+    # Payload for deletion check form
+    payload = {
+        "delete[]": [str(archive_id)]
+    }
+    
+    print(f"Sending delete request for Archive ID {archive_id} to LOBSTER...")
+    response = session.post(url, data=payload)
+    
+    if response.status_code == 200:
+        # Check archive list again to verify deletion
+        print("Delete request sent. Verifying deletion...")
+        remaining = list_archive(session)
+        is_deleted = not any(d["id"] == str(archive_id) for d in remaining)
+        if is_deleted:
+            print(f"Successfully deleted Archive ID {archive_id} from your LOBSTER account.")
+            return True
+        else:
+            print(f"Error: Archive ID {archive_id} is still present in your account archive.")
+            return False
+    else:
+        print(f"Error: Server returned status code {response.status_code} during deletion.")
+        return False
+
 def download_file(session, download_url, output_path):
     print(f"Starting chunked stream download from {download_url}...")
     
@@ -132,10 +158,11 @@ def download_file(session, download_url, output_path):
     return True
 
 def main():
-    parser = argparse.ArgumentParser(description="Download archives from php.lobsterdata.com without timeouts")
+    parser = argparse.ArgumentParser(description="Download and manage archives on php.lobsterdata.com")
     parser.add_argument("--list", action="store_true", help="List available archives and exit")
     parser.add_argument("--id", help="Database archive ID to download")
     parser.add_argument("--output", help="Destination file path (e.g. data/AAPL.7z)")
+    parser.add_argument("--delete", help="Database archive ID to delete from your LOBSTER account")
     
     args = parser.parse_args()
     
@@ -149,6 +176,13 @@ def main():
         sys.exit(1)
         
     session = login_lobster(email, password)
+    
+    if args.delete:
+        success = delete_archive(session, args.delete)
+        if not success:
+            sys.exit(1)
+        return
+
     datasets = list_archive(session)
     
     if args.list:
