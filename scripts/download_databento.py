@@ -10,18 +10,18 @@ except ImportError:
     print("Error: 'databento' SDK is not installed. Please run: pip install databento")
     sys.exit(1)
 
-def convert_to_tvms(client, symbol, date_str, output_path):
+def convert_to_tvms(client, dataset, symbol, date_str, output_path):
     # Parse date
     date = datetime.datetime.strptime(date_str, "%Y-%m-%d")
     start = datetime.datetime.combine(date, datetime.time.min)
     end = datetime.datetime.combine(date, datetime.time.max)
 
-    print(f"Fetching Databento MBP-10 data for {symbol} on {date_str}...")
+    print(f"Fetching Databento MBP-10 data from {dataset} for {symbol} on {date_str}...")
     
-    # Fetch historical order book data (MBP-10) from Nasdaq (XNAS.ITCH)
+    # Fetch historical order book data (MBP-10)
     try:
         data = client.timeseries.get_range(
-            dataset="XNAS.ITCH",
+            dataset=dataset,
             schema="mbp-10",
             symbols=symbol,
             start=start.isoformat(),
@@ -82,9 +82,10 @@ def convert_to_tvms(client, symbol, date_str, output_path):
 
 def main():
     parser = argparse.ArgumentParser(description="Download and compile Databento MBP-10 data to TVMS format")
-    parser.add_argument("symbol", help="Ticker symbol (e.g. AAPL)")
+    parser.add_argument("symbol", help="Ticker symbol (e.g. AAPL, or ES.c.0 for CME S&P 500 front month futures)")
     parser.add_argument("start_date", help="Date in YYYY-MM-DD format (or start of range)")
     parser.add_argument("--end-date", help="Optional end date in YYYY-MM-DD format for date range")
+    parser.add_argument("--dataset", default="XNAS.ITCH", help="Databento dataset ID (default: XNAS.ITCH for Nasdaq equities, use GLBX.MDP3 for CME Globex futures)")
     parser.add_argument("--output-dir", default="data", help="Output directory to save files (default: 'data')")
     
     args = parser.parse_args()
@@ -109,12 +110,12 @@ def main():
             if current_date.weekday() < 5:
                 date_str = current_date.strftime("%Y-%m-%d")
                 output_path = os.path.join(args.output_dir, f"{args.symbol}_{date_str}.tvms")
-                convert_to_tvms(client, args.symbol, date_str, output_path)
+                convert_to_tvms(client, args.dataset, args.symbol, date_str, output_path)
             current_date += datetime.timedelta(days=1)
     else:
         date_str = args.start_date
         output_path = os.path.join(args.output_dir, f"{args.symbol}_{date_str}.tvms")
-        convert_to_tvms(client, args.symbol, date_str, output_path)
+        convert_to_tvms(client, args.dataset, args.symbol, date_str, output_path)
 
 if __name__ == "__main__":
     main()
