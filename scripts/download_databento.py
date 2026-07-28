@@ -10,13 +10,13 @@ except ImportError:
     print("Error: 'databento' SDK is not installed. Please run: pip install databento")
     sys.exit(1)
 
-def convert_to_tvms(client, dataset, symbol, date_str, output_path):
+def convert_to_tvms(client, dataset, symbol, date_str, output_path, stype_in):
     # Parse date
     date = datetime.datetime.strptime(date_str, "%Y-%m-%d")
     start = datetime.datetime.combine(date, datetime.time.min)
     end = datetime.datetime.combine(date, datetime.time.max)
 
-    print(f"Fetching Databento MBP-10 data from {dataset} for {symbol} on {date_str}...")
+    print(f"Fetching Databento MBP-10 data from {dataset} for {symbol} on {date_str} (stype_in={stype_in})...")
     
     # Fetch historical order book data (MBP-10)
     try:
@@ -24,6 +24,7 @@ def convert_to_tvms(client, dataset, symbol, date_str, output_path):
             dataset=dataset,
             schema="mbp-10",
             symbols=symbol,
+            stype_in=stype_in,
             start=start.isoformat(),
             end=end.isoformat(),
         )
@@ -86,6 +87,8 @@ def main():
     parser.add_argument("start_date", help="Date in YYYY-MM-DD format (or start of range)")
     parser.add_argument("--end-date", help="Optional end date in YYYY-MM-DD format for date range")
     parser.add_argument("--dataset", default="XNAS.ITCH", help="Databento dataset ID (default: XNAS.ITCH for Nasdaq equities, use GLBX.MDP3 for CME Globex futures)")
+    parser.add_argument("--stype-in", default="raw_symbol", choices=["raw_symbol", "continuous", "parent", "instrument_id"], 
+                        help="Input symbol type (default: raw_symbol; auto-detects 'continuous' if symbol contains '.c.' or '.n.')")
     parser.add_argument("--output-dir", default="data", help="Output directory to save files (default: 'data')")
     
     args = parser.parse_args()
@@ -100,6 +103,11 @@ def main():
     
     os.makedirs(args.output_dir, exist_ok=True)
     
+    # Auto-detect symbology type for continuous futures contracts (e.g. ES.c.0, ZN.n.0)
+    stype_in = args.stype_in
+    if stype_in == "raw_symbol" and (".c." in args.symbol or ".n." in args.symbol):
+        stype_in = "continuous"
+        
     start_date = datetime.datetime.strptime(args.start_date, "%Y-%m-%d")
     
     if args.end_date:
@@ -110,12 +118,12 @@ def main():
             if current_date.weekday() < 5:
                 date_str = current_date.strftime("%Y-%m-%d")
                 output_path = os.path.join(args.output_dir, f"{args.symbol}_{date_str}.tvms")
-                convert_to_tvms(client, args.dataset, args.symbol, date_str, output_path)
+                convert_to_tvms(client, args.dataset, args.symbol, date_str, output_path, stype_in)
             current_date += datetime.timedelta(days=1)
     else:
         date_str = args.start_date
         output_path = os.path.join(args.output_dir, f"{args.symbol}_{date_str}.tvms")
-        convert_to_tvms(client, args.dataset, args.symbol, date_str, output_path)
+        convert_to_tvms(client, args.dataset, args.symbol, date_str, output_path, stype_in)
 
 if __name__ == "__main__":
     main()
