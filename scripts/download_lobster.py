@@ -2,102 +2,76 @@ import os
 import sys
 import requests
 import argparse
-from bs4 import BeautifulSoup
 
 def login_lobster(email, password):
-    print("Logging into lobsterdata.com...")
-    session = requests.Session()
+    print("Logging into lobsterdata.com REST API...")
     
-    # 1. Access the SignIn page to initialize cookies
-    session.get("https://lobsterdata.com/SignIn.php")
-    
-    # 2. Submit the sign-in form
-    login_url = "https://lobsterdata.com/SignIn.php"
-    headers = {
-        "x-requested-with": "XMLHttpRequest"
-    }
+    # LOBSTER uses separate token endpoints depending on the account type.
+    # We will try the individual/student user token first, and fall back to university login.
+    login_url = "https://lobsterdata.com/api/individual-user/token"
     payload = {
-        "login": email,
-        "pwd": password,
-        "submit": "sign in"
+        "email": email,
+        "password": password
     }
     
-    response = session.post(login_url, data=payload, headers=headers)
-    
-    # Check if login succeeded by verifying we were redirected to requestdata.php or data_archive.php
-    # If the response URL is still SignIn.php, login failed.
-    if "SignIn.php" in response.url:
-        print("Error: Login failed. Please check your credentials.")
+    try:
+        response = requests.post(login_url, json=payload, headers={"Content-Type": "application/json"})
+        if response.status_code == 200:
+            token = response.json().get("access_token")
+            print("Login successful (Individual / Student account).")
+            return token, "individual"
+        elif response.status_code == 401:
+            # Try the university administrator login endpoint
+            uni_url = "https://lobsterdata.com/api/university/token"
+            response_uni = requests.post(uni_url, json=payload, headers={"Content-Type": "application/json"})
+            if response_uni.status_code == 200:
+                token = response_uni.json().get("access_token")
+                print("Login successful (University admin account).")
+                return token, "university"
+    except Exception as e:
+        print(f"Error connecting to login endpoints: {e}")
         sys.exit(1)
         
-    print("Login successful.")
-    return session
+    print("\nError: Login failed. LOBSTER returned Status 401 (Unauthorized) for both student and university endpoints.")
+    print("Please double check that your email and password are correct.")
+    print(f"Current email tested: {email}")
+    sys.exit(1)
 
-def list_archive(session):
-    print("Fetching archive list...")
-    url = "https://lobsterdata.com/data_archive.php"
-    response = session.get(url)
+def list_requests(token, account_type):
+    print("Fetching list of your LOBSTER data requests...")
+    # University/admin users typically manage accounts, requests are retrieved via the individual endpoint.
+    url = "https://lobsterdata.com/api/individual-user/request/list"
+    headers = {
+        "Authorization": f"Bearer {token}"
+    }
     
-    soup = BeautifulSoup(response.text, "html.parser")
-    
-    # Parse the table containing datasets
-    tables = soup.find_all("table")
-    if not tables:
-        print("No tables found in data_archive.php. Your session might have expired.")
+    response = requests.get(url, headers=headers)
+    if response.status_code != 200:
+        print(f"Error: Failed to fetch requests. Status {response.status_code} | {response.text}")
         return []
         
-    archive_table = tables[0]
-    rows = archive_table.find_all("tr")
-    
-    datasets = []
-    for row in rows[1:]:  # Skip header row
-        cols = row.find_all("td")
-        if len(cols) < 5:
-            continue
-            
-        symbol = cols[0].text.strip()
-        start_date = cols[1].text.strip()
-        end_date = cols[2].text.strip()
-        level = cols[3].text.strip()
-        size_str = cols[4].text.strip()
-        
-        # Find download link
-        download_link = None
-        anchors = row.find_all("a", href=True)
-        for a in anchors:
-            if "download" in a["href"]:
-                download_link = a["href"]
-                if not download_link.startswith("http"):
-                    download_link = "https://lobsterdata.com/" + download_link.lstrip("/")
-                break
-                
-        if download_link:
-            # Extract id from query parameters
-            # e.g. download.php?id=123
-            parts = download_link.split("id=")
-            dataset_id = parts[1] if len(parts) > 1 else "unknown"
-            
-            datasets.append({
-                "id": dataset_id,
-                "symbol": symbol,
-                "start_date": start_date,
-                "end_date": end_date,
-                "level": level,
-                "size": size_str,
-                "url": download_link
-            })
-            
-    return datasets
+    try:
+        return response.json()
+    except Exception as e:
+        print(f"Error parsing requests JSON: {e}")
+        return []
 
-def download_file(session, download_url, output_path):
-    print(f"Starting chunked stream download from {download_url}...")
+def download_request(token, request_id, output_path):
+    print(f"Starting streaming download for Request ID {request_id}...")
+    url = f"https://lobsterdata.com/api/individual-user/request/download/{request_id}"
+    headers = {
+        "Authorization": f"Bearer {token}"
+    }
     
-    # Use streaming to avoid loading the whole file into memory and prevent timeouts
-    # Set timeout=None to allow long-running downloads for large files
-    response = session.get(download_url, stream=True, timeout=None)
+    # Stream the file chunk by chunk to avoid out-of-memory errors and timeout limits
+    response = requests.get(url, headers=headers, stream=True, timeout=None)
     
     if response.status_code != 200:
         print(f"Error: Server returned status code {response.status_code}")
+        try:
+            print("Server message:", response.json().get("detail", response.text))
+        except:
+            print("Server message:", response.text)
         return False
         
     total_size = int(response.headers.get('content-length', 0))
@@ -111,27 +85,26 @@ def download_file(session, download_url, output_path):
                 downloaded += len(chunk)
                 if total_size > 0:
                     percent = (downloaded / total_size) * 100
-                    mb_downloaded = downloaded / (1024 * 1024)
+                    mb_download = downloaded / (1024 * 1024)
                     mb_total = total_size / (1024 * 1024)
-                    sys.stdout.write(f"\rProgress: {mb_downloaded:.1f} MB / {mb_total:.1f} MB ({percent:.1f}%)")
+                    sys.stdout.write(f"\rProgress: {mb_download:.1f} MB / {mb_total:.1f} MB ({percent:.1f}%)")
                     sys.stdout.flush()
                 else:
-                    mb_downloaded = downloaded / (1024 * 1024)
-                    sys.stdout.write(f"\rDownloaded: {mb_downloaded:.1f} MB")
+                    mb_download = downloaded / (1024 * 1024)
+                    sys.stdout.write(f"\rDownloaded: {mb_download:.1f} MB")
                     sys.stdout.flush()
                     
     print("\nDownload complete.")
     return True
 
 def main():
-    parser = argparse.ArgumentParser(description="Download archives from lobsterdata.com without timeouts")
-    parser.add_argument("--list", action="store_true", help="List available archives and exit")
-    parser.add_argument("--id", help="Database archive ID to download")
-    parser.add_argument("--output", help="Destination file path (e.g. data/AAPL.7z)")
+    parser = argparse.ArgumentParser(description="Download data archives from lobsterdata.com using REST API")
+    parser.add_argument("--list", action="store_true", help="List your requested datasets and exit")
+    parser.add_argument("--id", help="Request/Task ID to download")
+    parser.add_argument("--output", help="Destination file path (e.g. data/AAPL.zip)")
     
     args = parser.parse_args()
     
-    # Retrieve credentials from environment
     email = os.getenv("LOBSTER_USER")
     password = os.getenv("LOBSTER_PWD")
     
@@ -140,40 +113,47 @@ def main():
         print("Please export them in your shell or define them in your ~/.bash_secrets file.")
         sys.exit(1)
         
-    session = login_lobster(email, password)
-    datasets = list_archive(session)
+    token, account_type = login_lobster(email, password)
+    
+    requests_list = list_requests(token, account_type)
     
     if args.list:
-        print("\nAvailable Archives in your LOBSTER account:")
-        print(f"{'ID':<10} | {'Symbol':<10} | {'Start Date':<12} | {'End Date':<12} | {'Levels':<8} | {'File Size':<12}")
-        print("-" * 75)
-        for d in datasets:
-            print(f"{d['id']:<10} | {d['symbol']:<10} | {d['start_date']:<12} | {d['end_date']:<12} | {d['level']:<8} | {d['size']:<12}")
+        print("\nYour LOBSTER Data Requests:")
+        print(f"{'ID/Task':<10} | {'Symbol':<10} | {'Start Date':<12} | {'End Date':<12} | {'Levels':<8} | {'Status':<12}")
+        print("-" * 70)
+        
+        for req in requests_list:
+            req_id = req.get("id", req.get("task_id", "N/A"))
+            symbol = req.get("symbol", "N/A")
+            start = req.get("start_date", req.get("start", "N/A"))
+            end = req.get("end_date", req.get("end", "N/A"))
+            level = req.get("level", "N/A")
+            status = req.get("status", "N/A")
+            print(f"{req_id:<10} | {symbol:<10} | {start:<12} | {end:<12} | {level:<8} | {status:<12}")
         return
         
     if args.id:
-        # Find the requested dataset
+        # Find requested dataset in list to get default filename if none provided
         target = None
-        for d in datasets:
-            if d["id"] == args.id:
-                target = d
+        for req in requests_list:
+            req_id = str(req.get("id", req.get("task_id", "")))
+            if req_id == str(args.id):
+                target = req
                 break
                 
-        if not target:
-            print(f"Error: Archive ID '{args.id}' not found in your account.")
-            sys.exit(1)
-            
         output_path = args.output
         if not output_path:
-            # Generate default output name
-            output_path = f"data/{target['symbol']}_{target['start_date']}_{target['end_date']}_{target['level']}.7z"
-            
+            if target:
+                output_path = f"data/{target.get('symbol', 'data')}_{target.get('start_date', 'start')}_{target.get('end_date', 'end')}_{target.get('level', '10')}.zip"
+            else:
+                output_path = f"data/lobster_task_{args.id}.zip"
+                
         os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
-        success = download_file(session, target["url"], output_path)
+        success = download_request(token, args.id, output_path)
         if not success:
             sys.exit(1)
     else:
-        print("Error: Please specify an archive ID to download with --id, or use --list to see available archives.")
+        print("Error: Please specify a task ID to download with --id, or use --list to see your available requests.")
 
 if __name__ == "__main__":
     main()
