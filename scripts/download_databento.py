@@ -75,7 +75,7 @@ def convert_to_tvms(client, dataset, symbol, date_str, output_path, stype_in):
 
             # 34-byte message format:
             # Event type (1 byte), Side (1 byte), time_ns (8 bytes), id (8 bytes), size (8 bytes), price (8 bytes)
-            f.write(struct.pack("=Bbqqq", event_type, side, time_ns, order_id, size, price))
+            f.write(struct.pack("=Bbqqqq", event_type, side, time_ns, order_id, size, price))
             msg_count += 1
 
     print(f"Successfully created TVMS file: {output_path} ({msg_count} records).")
