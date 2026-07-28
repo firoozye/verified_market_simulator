@@ -19,13 +19,17 @@ def convert_to_tvms(client, symbol, date_str, output_path):
     print(f"Fetching Databento MBP-10 data for {symbol} on {date_str}...")
     
     # Fetch historical order book data (MBP-10) from Nasdaq (XNAS.ITCH)
-    data = client.timeseries.get_range(
-        dataset="XNAS.ITCH",
-        schema="mbp-10",
-        symbols=symbol,
-        start=start.isoformat(),
-        end=end.isoformat(),
-    )
+    try:
+        data = client.timeseries.get_range(
+            dataset="XNAS.ITCH",
+            schema="mbp-10",
+            symbols=symbol,
+            start=start.isoformat(),
+            end=end.isoformat(),
+        )
+    except Exception as e:
+        print(f"Error fetching data for {date_str}: {e}")
+        return False
     
     # Get the midnight epoch timestamp in nanoseconds
     midnight_epoch = int(start.timestamp() * 1_000_000_000)
@@ -47,7 +51,6 @@ def convert_to_tvms(client, symbol, date_str, output_path):
         
         # Iterate over order book records
         for record in data:
-            # Databento records have timestamp (ts_event), order price, size, action, and side
             # Action mappings: 'A' = Add (Submit), 'C' = Cancel, 'D' = Delete, 'F' = Fill (ExecuteVisible)
             action_char = chr(record.action) if hasattr(record, 'action') else 'A'
             event_type = (
@@ -75,22 +78,43 @@ def convert_to_tvms(client, symbol, date_str, output_path):
             msg_count += 1
 
     print(f"Successfully created TVMS file: {output_path} ({msg_count} records).")
+    return True
 
 def main():
     parser = argparse.ArgumentParser(description="Download and compile Databento MBP-10 data to TVMS format")
     parser.add_argument("symbol", help="Ticker symbol (e.g. AAPL)")
-    parser.add_argument("date", help="Date in YYYY-MM-DD format")
-    parser.add_argument("output", help="Output path (e.g. data/AAPL_2025-03-01.tvms)")
+    parser.add_argument("start_date", help="Date in YYYY-MM-DD format (or start of range)")
+    parser.add_argument("--end-date", help="Optional end date in YYYY-MM-DD format for date range")
+    parser.add_argument("--output-dir", default="data", help="Output directory to save files (default: 'data')")
     
     args = parser.parse_args()
     
     api_key = os.getenv("DATABENTO_API_KEY")
     if not api_key:
         print("Error: DATABENTO_API_KEY environment variable is not set.")
+        print("Please check that it is defined in your ~/.bash_secrets file.")
         sys.exit(1)
         
     client = db.Historical(key=api_key)
-    convert_to_tvms(client, args.symbol, args.date, args.output)
+    
+    os.makedirs(args.output_dir, exist_ok=True)
+    
+    start_date = datetime.datetime.strptime(args.start_date, "%Y-%m-%d")
+    
+    if args.end_date:
+        end_date = datetime.datetime.strptime(args.end_date, "%Y-%m-%d")
+        current_date = start_date
+        while current_date <= end_date:
+            # Skip weekends (US markets are closed)
+            if current_date.weekday() < 5:
+                date_str = current_date.strftime("%Y-%m-%d")
+                output_path = os.path.join(args.output_dir, f"{args.symbol}_{date_str}.tvms")
+                convert_to_tvms(client, args.symbol, date_str, output_path)
+            current_date += datetime.timedelta(days=1)
+    else:
+        date_str = args.start_date
+        output_path = os.path.join(args.output_dir, f"{args.symbol}_{date_str}.tvms")
+        convert_to_tvms(client, args.symbol, date_str, output_path)
 
 if __name__ == "__main__":
     main()
