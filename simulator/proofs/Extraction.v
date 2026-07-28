@@ -3,8 +3,8 @@ From Stdlib Require Export ExtrOcamlBasic.
 From Stdlib Require Export ExtrOcamlZInt.
 From Stdlib Require Export ExtrOcamlNatInt.
 
-Require Import Models.
-Require Import MarketBook.
+Require Import proofs.Models.
+Require Import proofs.MarketBook.
 
 Extraction Language OCaml.
 
@@ -76,4 +76,5 @@ Extract Constant MarketBook.asks => "(fun (r : Models.book) -> r.asks)".
 
 Extract Constant MarketBook.empty => "Models.empty_book".
 
+Set Extraction Output Directory ".".
 Extraction "market_book_extracted.ml" empty get_next_queue_position process_message process_initial_order get_top_n_levels.

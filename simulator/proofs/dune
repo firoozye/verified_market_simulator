@@ -1,5 +1,6 @@
 (coq.theory
  (name proofs)
+ (package simulator)
  (modules Models MarketBook))
 
 (rule

@@ -3,3 +3,5 @@ __pycache__
 .direnv
 *.pdfengine/_build
 /_build/
+*_extracted.ml
+*_extracted.mli

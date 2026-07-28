@@ -1,5 +1,5 @@
-From Coq Require Export ZArith.
-From Coq Require Export String.
+From Stdlib Require Export ZArith.
+From Stdlib Require Export String.
 
 Inductive side : Type :=
   | Buy

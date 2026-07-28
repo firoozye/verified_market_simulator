@@ -52,7 +52,6 @@
             # using the .pre-commit-config.yaml file
             pre-commit install > /dev/null 2>&1
           '';
-
         };
 
       }
