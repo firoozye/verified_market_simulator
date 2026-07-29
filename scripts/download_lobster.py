@@ -163,6 +163,7 @@ def main():
     parser.add_argument("--id", help="Database archive ID to download")
     parser.add_argument("--output", help="Destination file path (e.g. data/AAPL.7z)")
     parser.add_argument("--delete", help="Database archive ID to delete from your LOBSTER account")
+    parser.add_argument("--extract", action="store_true", help="Extract the downloaded archive automatically using py7zr/zipfile")
     
     args = parser.parse_args()
     
@@ -214,6 +215,32 @@ def main():
         success = download_file(session, target["url"], output_path)
         if not success:
             sys.exit(1)
+            
+        if args.extract:
+            extract_dir = os.path.splitext(output_path)[0]
+            print(f"Extracting archive to {extract_dir}...")
+            os.makedirs(extract_dir, exist_ok=True)
+            
+            if output_path.endswith(".7z"):
+                try:
+                    import py7zr
+                    with py7zr.SevenZipFile(output_path, mode='r') as archive:
+                        archive.extractall(path=extract_dir)
+                    print(f"Extraction successful: {extract_dir}")
+                except Exception as e:
+                    print(f"Error extracting .7z archive using py7zr: {e}")
+                    sys.exit(1)
+            elif output_path.endswith(".zip"):
+                try:
+                    import zipfile
+                    with zipfile.ZipFile(output_path, 'r') as archive:
+                        archive.extractall(path=extract_dir)
+                    print(f"Extraction successful: {extract_dir}")
+                except Exception as e:
+                    print(f"Error extracting .zip archive: {e}")
+                    sys.exit(1)
+            else:
+                print(f"Unsupported archive format for extraction: {output_path}")
     else:
         print("Error: Please specify an archive ID to download with --id, or use --list to see available archives.")
 
