@@ -222,14 +222,30 @@ def main():
             os.makedirs(extract_dir, exist_ok=True)
             
             if output_path.endswith(".7z"):
+                # Try native 7za first for speed and memory efficiency
                 try:
-                    import py7zr
-                    with py7zr.SevenZipFile(output_path, mode='r') as archive:
-                        archive.extractall(path=extract_dir)
-                    print(f"Extraction successful: {extract_dir}")
-                except Exception as e:
-                    print(f"Error extracting .7z archive using py7zr: {e}")
-                    sys.exit(1)
+                    import subprocess
+                    print("Attempting extraction using native 7za...")
+                    result = subprocess.run(
+                        ["7za", "x", output_path, f"-o{extract_dir}", "-y"],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True
+                    )
+                    if result.returncode == 0:
+                        print(f"Extraction successful: {extract_dir}")
+                    else:
+                        raise RuntimeError(f"7za exited with code {result.returncode}")
+                except Exception as e_7za:
+                    print(f"Native 7za extraction failed or not found ({e_7za}). Falling back to py7zr...")
+                    try:
+                        import py7zr
+                        with py7zr.SevenZipFile(output_path, mode='r') as archive:
+                            archive.extractall(path=extract_dir)
+                        print(f"Extraction successful: {extract_dir}")
+                    except Exception as e:
+                        print(f"Error extracting .7z archive: {e}")
+                        sys.exit(1)
             elif output_path.endswith(".zip"):
                 try:
                     import zipfile
