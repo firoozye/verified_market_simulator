@@ -82,12 +82,11 @@ Definition get_target_order_details (book : t) (msg : message) : (option Z * Z *
   end.
 
 Definition reduce_liquidity (book : t) (msg : message) : (t * queue_position_delta) :=
-  let '(target_order_id_opt, remove_qty, is_full_remove) :=
-    match msg.(event_type_val) with
-    | ExecuteHidden => (None, 0%Z, false)
-    | _ => get_target_order_details book msg
-    end in
-  match target_order_id_opt with
+  match msg.(event_type_val) with
+  | ExecuteHidden => (book, {| delta_side := msg.(direction); delta_price := msg.(order_val).(price); delta_val := 0%Z; start_queue_position := 0%Z |})
+  | _ =>
+    let '(target_order_id_opt, remove_qty, is_full_remove) := get_target_order_details book msg in
+    match target_order_id_opt with
   | None =>
       let target_map := match msg.(direction) with | Sell => book.(asks) | Buy => book.(bids) end in
       let visible_level_opt := PriceMap.find msg.(order_val).(price) target_map in
@@ -119,7 +118,7 @@ Definition reduce_liquidity (book : t) (msg : message) : (t * queue_position_del
       | Some target_order =>
           let new_orders :=
             if is_full_remove then OrderMap.remove target_order_id book.(orders)
-            else OrderMap.add target_order_id {| id := target_order.(id); size := (target_order.(size) - remove_qty)%Z; price := target_order.(price) |} book.(orders)
+            else OrderMap.add target_order_id {| id := target_order_id; size := (target_order.(size) - remove_qty)%Z; price := target_order.(price) |} book.(orders)
           in
           let update_side map :=
             match PriceMap.find target_order.(price) map with
@@ -146,6 +145,7 @@ Definition reduce_liquidity (book : t) (msg : message) : (t * queue_position_del
                {| delta_side := Buy; delta_price := target_order.(price); delta_val := delta; start_queue_position := start_pos |})
           end
       end
+    end
   end.
 
 Definition process_initial_order (book : t) (msg : message) : t :=
@@ -538,14 +538,15 @@ Qed.
 
 Module PriceMapFacts := FMapFacts.WFacts_fun Z_as_OT PriceMap.
 
-Definition ValidLevel (orders_map : OrderMap.t order) (lvl : price_level) : Prop :=
+Definition ValidLevel (orders_map : OrderMap.t order) (lvl : price_level) (lvl_price : Z) : Prop :=
   ValidQueue orders_map (rev lvl.(queue_rev)) 0 /\
   NoDup_OIDs (rev lvl.(queue_rev)) /\
-  queue_volume orders_map (rev lvl.(queue_rev)) = lvl.(total_volume).
+  queue_volume orders_map (rev lvl.(queue_rev)) = lvl.(total_volume) /\
+  (forall oid q_pos, In (oid, q_pos) (rev lvl.(queue_rev)) -> exists ord, OrderMap.find oid orders_map = Some ord /\ price ord = lvl_price).
 
 Definition ValidBook (book : t) : Prop :=
-  (forall price lvl, PriceMap.find price book.(bids) = Some lvl -> ValidLevel book.(orders) lvl) /\
-  (forall price lvl, PriceMap.find price book.(asks) = Some lvl -> ValidLevel book.(orders) lvl).
+  (forall price lvl, PriceMap.find price book.(bids) = Some lvl -> ValidLevel book.(orders) lvl price) /\
+  (forall price lvl, PriceMap.find price book.(asks) = Some lvl -> ValidLevel book.(orders) lvl price).
 
 Definition ValidMessage (book : t) (msg : message) : Prop :=
   (0 <= msg.(order_val).(size))%Z /\
@@ -557,8 +558,10 @@ Definition ValidMessage (book : t) (msg : message) : Prop :=
              exists ord, OrderMap.find oid book.(orders) = Some ord /\
              (0 <= ord.(size))%Z /\
              match msg.(direction) with
-             | Sell => exists lvl, PriceMap.find ord.(price) book.(asks) = Some lvl /\ In oid (map fst (rev lvl.(queue_rev)))
-             | Buy => exists lvl, PriceMap.find ord.(price) book.(bids) = Some lvl /\ In oid (map fst (rev lvl.(queue_rev)))
+             | Sell => exists lvl, PriceMap.find ord.(price) book.(asks) = Some lvl /\ In oid (map fst (rev lvl.(queue_rev))) /\
+                                   (forall p l, PriceMap.find p book.(bids) = Some l -> ~ In oid (map fst (rev l.(queue_rev))))
+             | Buy => exists lvl, PriceMap.find ord.(price) book.(bids) = Some lvl /\ In oid (map fst (rev lvl.(queue_rev))) /\
+                                   (forall p l, PriceMap.find p book.(asks) = Some l -> ~ In oid (map fst (rev l.(queue_rev))))
              end
          | (None, _, _) => False
          end
@@ -676,39 +679,86 @@ Proof.
       * intros x Hinx. apply (Hdisj x). right. exact Hinx.
 Qed.
 
+Lemma filter_and_shift_spec_in_subset :
+  forall (q : order_queue) (oid remove_qty : Z) (is_full : bool) (delta start_pos : Z) (x : Z),
+  In x (map fst (let '(new_q, _, _) := filter_and_shift_spec oid remove_qty is_full q delta start_pos in new_q)) ->
+  In x (map fst q).
+Proof.
+  induction q as [| [q_oid q_pos] rest IH]; intros oid remove_qty is_full delta start_pos x Hin.
+  - simpl in Hin. contradiction.
+  - simpl in Hin. destruct (Z.eqb q_oid oid) eqn:Heq.
+    + destruct (filter_and_shift_spec oid remove_qty is_full rest (- remove_qty)%Z q_pos) as [[rest_new r_fd] r_fs] eqn:Hrest.
+      destruct is_full.
+      * simpl in Hin. right. eapply IH. rewrite Hrest. exact Hin.
+      * simpl in Hin. destruct Hin as [Heq_x | Hin_rest].
+        -- left. exact Heq_x.
+        -- right. eapply IH. rewrite Hrest. exact Hin_rest.
+    + destruct (filter_and_shift_spec oid remove_qty is_full rest delta start_pos) as [[rest_new r_fd] r_fs] eqn:Hrest.
+      simpl in Hin. destruct Hin as [Heq_x | Hin_rest].
+      * left. exact Heq_x.
+      * right. eapply IH. rewrite Hrest. exact Hin_rest.
+Qed.
+
 Lemma filter_and_shift_nodup :
   forall (q new_q : order_queue) (target_oid remove_qty : Z) (is_full : bool) (delta start_pos fd fs : Z),
   filter_and_shift_spec target_oid remove_qty is_full q delta start_pos = (new_q, fd, fs) ->
   NoDup_OIDs q ->
   NoDup_OIDs new_q.
 Proof.
-Admitted.
+  induction q as [| [q_oid q_pos] rest IH]; intros new_q target_oid remove_qty is_full delta start_pos fd fs Hspec Hnodup.
+  - simpl in Hspec. injection Hspec as Hnew_q Hfd Hfs. subst new_q. exact Hnodup.
+  - simpl in Hnodup. destruct Hnodup as [Hnotin Hnodup_rest].
+    simpl in Hspec. destruct (Z.eqb q_oid target_oid) eqn:Heq.
+    + destruct (filter_and_shift_spec target_oid remove_qty is_full rest (- remove_qty)%Z q_pos) as [[rest_new r_fd] r_fs] eqn:Hrest_spec.
+      destruct is_full.
+      * injection Hspec as Hnew_q Hfd Hfs. subst new_q.
+        eapply IH; eauto.
+      * injection Hspec as Hnew_q Hfd Hfs. subst new_q.
+        simpl. split.
+        -- intro Hin. apply Hnotin.
+           pose proof (filter_and_shift_spec_in_subset rest target_oid remove_qty false (- remove_qty)%Z q_pos q_oid) as Hsub.
+           rewrite Hrest_spec in Hsub. apply Hsub. exact Hin.
+        -- eapply IH; eauto.
+    + destruct (filter_and_shift_spec target_oid remove_qty is_full rest delta start_pos) as [[rest_new r_fd] r_fs] eqn:Hrest_spec.
+      injection Hspec as Hnew_q Hfd Hfs. subst new_q.
+      simpl. split.
+      * intro Hin. apply Hnotin.
+        pose proof (filter_and_shift_spec_in_subset rest target_oid remove_qty is_full delta start_pos q_oid) as Hsub.
+        rewrite Hrest_spec in Hsub. apply Hsub. exact Hin.
+      * eapply IH; eauto.
+Qed.
 
 Lemma filter_and_shift_volume :
   forall (q new_q : order_queue) (orders_map : OrderMap.t order) (target_oid remove_qty : Z) (is_full : bool) (target_ord : order) (delta start_pos fd fs : Z),
   filter_and_shift_spec target_oid remove_qty is_full q delta start_pos = (new_q, fd, fs) ->
+  NoDup_OIDs q ->
   OrderMap.find target_oid orders_map = Some target_ord ->
+  (0 <= remove_qty <= size target_ord)%Z ->
   (is_full = true -> remove_qty = size target_ord) ->
   In target_oid (map fst q) ->
   let new_orders := if is_full then OrderMap.remove target_oid orders_map else OrderMap.add target_oid {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} orders_map in
   queue_volume new_orders new_q = (queue_volume orders_map q - remove_qty)%Z.
 Proof.
-Admitted.
+  intros q new_q orders_map target_oid remove_qty is_full target_ord delta start_pos fd fs Hspec Hnodup Hfind Hqty Hfull Hin new_orders.
+  pose proof (queue_volume_filter_spec q orders_map target_oid target_ord remove_qty is_full delta start_pos Hin Hnodup Hfind Hqty Hfull) as Hvol_spec.
+  rewrite Hspec in Hvol_spec.
+  exact Hvol_spec.
+Qed.
 
 Lemma apply_queue_reduction_valid :
-  forall (orders_map : OrderMap.t order) (lvl : price_level) (target_oid : Z) (remove_qty : Z) (is_full : bool) (target_ord : order),
-  ValidLevel orders_map lvl ->
+  forall (orders_map : OrderMap.t order) (lvl : price_level) (lvl_price target_oid : Z) (remove_qty : Z) (is_full : bool) (target_ord : order),
+  ValidLevel orders_map lvl lvl_price ->
   OrderMap.find target_oid orders_map = Some target_ord ->
   (0 <= remove_qty <= size target_ord)%Z ->
   (is_full = true -> remove_qty = size target_ord) ->
   In target_oid (map fst (rev (queue_rev lvl))) ->
   let new_orders := if is_full then OrderMap.remove target_oid orders_map else OrderMap.add target_oid {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} orders_map in
   let '(new_lvl, _, _) := apply_queue_reduction target_oid remove_qty lvl is_full in
-  ValidLevel new_orders new_lvl.
+  ValidLevel new_orders new_lvl lvl_price.
 Proof.
-  intros orders_map lvl target_oid remove_qty is_full target_ord Hlvl Hfind Hqty Hfull Hin new_orders.
+  intros orders_map lvl lvl_price target_oid remove_qty is_full target_ord Hlvl Hfind Hqty Hfull Hin new_orders.
   unfold apply_queue_reduction.
-  destruct Hlvl as [Hq [Hnodup Hvol]].
+  destruct Hlvl as [Hq [Hnodup [Hvol Hprice]]].
   pose proof (ValidQueue_filter_spec (rev (queue_rev lvl)) orders_map 0 target_oid target_ord remove_qty is_full 0%Z 0%Z Hq Hnodup Hfind Hqty Hfull) as Hfilter.
   assert (Hdelta: (0 <= 0)%Z) by lia.
   assert (Hdelta_in: In target_oid (map fst (rev (queue_rev lvl))) -> (0 = 0)%Z) by auto.
@@ -718,13 +768,41 @@ Proof.
   rewrite Hequiv.
   destruct (filter_and_shift_spec target_oid remove_qty is_full (rev (queue_rev lvl)) 0%Z 0%Z) as [[new_q fd] fs] eqn:Hspec.
   rewrite app_nil_r.
-  change (ValidLevel new_orders {| total_volume := (total_volume lvl - remove_qty)%Z; queue_rev := rev new_q |}).
+  change (ValidLevel new_orders {| total_volume := (total_volume lvl - remove_qty)%Z; queue_rev := rev new_q |} lvl_price).
   unfold ValidLevel.
   simpl.
-  split; [|split].
+  split; [|split; [|split]].
   - rewrite rev_involutive. rewrite Z.add_0_r in Hfilter. exact Hfilter.
   - rewrite rev_involutive. eapply filter_and_shift_nodup; eauto.
   - rewrite <- Hvol. rewrite rev_involutive with (l := new_q). eapply filter_and_shift_volume; eauto.
+  - intros oid q_pos Hin_new.
+    rewrite rev_involutive in Hin_new.
+    assert (Hin_old_map: In oid (map fst (rev (queue_rev lvl)))).
+    { apply in_map with (f := fst) in Hin_new.
+      eapply filter_and_shift_spec_in_subset.
+      rewrite Hspec. exact Hin_new. }
+    apply in_map_iff in Hin_old_map.
+    destruct Hin_old_map as [[oid_old q_pos_old] [Heq_oid Hin_old]].
+    simpl in Heq_oid. subst oid_old.
+    destruct (Hprice oid q_pos_old Hin_old) as [ord [Hfind_old Hprice_eq]].
+    destruct (Z.eq_dec oid target_oid) as [Heq | Hneq].
+    + subst oid.
+      rewrite Hfind in Hfind_old. injection Hfind_old as Heq_ord. subst ord.
+      destruct is_full.
+      * pose proof (in_queue_in_orders _ _ _ target_oid Hfilter) as Htarget_in_new.
+        assert (Htarget_map: In target_oid (map fst new_q)).
+        { apply in_map with (f := fst) in Hin_new. exact Hin_new. }
+        specialize (Htarget_in_new Htarget_map).
+        destruct Htarget_in_new as [new_ord Hfind_new].
+        subst new_orders. rewrite OrderMapFacts.remove_eq_o in Hfind_new by reflexivity. discriminate Hfind_new.
+      * subst new_orders. rewrite OrderMapFacts.add_eq_o by reflexivity.
+        exists {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |}.
+        split; [reflexivity|exact Hprice_eq].
+    + exists ord. split; [|exact Hprice_eq].
+      assert (Hneq': target_oid <> oid) by auto.
+      destruct is_full; subst new_orders.
+      * rewrite OrderMapFacts.remove_neq_o by exact Hneq'. exact Hfind_old.
+      * rewrite OrderMapFacts.add_neq_o by exact Hneq'. exact Hfind_old.
 Qed.
 
 Lemma get_target_order_details_qty_valid :
@@ -833,30 +911,42 @@ Proof.
 Qed.
 
 Lemma ValidLevel_other :
-  forall (orders_map : OrderMap.t order) (lvl : price_level) (target_oid : Z) (target_ord : order) (remove_qty : Z) (is_full : bool),
-  ValidLevel orders_map lvl ->
+  forall (orders_map : OrderMap.t order) (lvl : price_level) (lvl_price target_oid : Z) (target_ord : order) (remove_qty : Z) (is_full : bool),
+  ValidLevel orders_map lvl lvl_price ->
   ~ In target_oid (map fst (rev (queue_rev lvl))) ->
   let new_orders := if is_full then OrderMap.remove target_oid orders_map else OrderMap.add target_oid {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} orders_map in
-  ValidLevel new_orders lvl.
+  ValidLevel new_orders lvl lvl_price.
 Proof.
-  intros orders_map lvl target_oid target_ord remove_qty is_full Hlvl Hnotin new_orders.
+  intros orders_map lvl lvl_price target_oid target_ord remove_qty is_full Hlvl Hnotin new_orders.
   unfold ValidLevel in *.
-  destruct Hlvl as [Hq [Hnodup Hvol]].
-  split; [|split].
+  destruct Hlvl as [Hq [Hnodup [Hvol Hprice]]].
+  split; [|split; [|split]].
   - apply (ValidQueue_other _ _ target_oid target_ord remove_qty is_full 0); auto.
   - exact Hnodup.
   - pose proof (queue_volume_other orders_map (rev (queue_rev lvl)) target_oid target_ord remove_qty is_full Hnotin) as Hvol_other.
     fold new_orders in Hvol_other.
     rewrite Hvol_other.
     exact Hvol.
+  - intros oid q_pos Hin.
+    destruct (Hprice oid q_pos Hin) as [ord [Hfind Hprice_eq]].
+    exists ord. split; [|exact Hprice_eq].
+    assert (Hneq: target_oid <> oid).
+    { intro Heq. apply Hnotin. subst oid. apply in_map with (f := fst) in Hin. exact Hin. }
+    destruct is_full; subst new_orders.
+    + rewrite OrderMapFacts.remove_neq_o; [exact Hfind|exact Hneq].
+    + rewrite OrderMapFacts.add_neq_o; [exact Hfind|exact Hneq].
 Qed.
 
-
-
-
-
-
-
+Lemma level_other_valid :
+  forall (orders_map : OrderMap.t order) (lvl : price_level) (lvl_price target_oid : Z) (target_ord : order) (remove_qty : Z) (is_full : bool),
+  ValidLevel orders_map lvl lvl_price ->
+  ~ In target_oid (map fst (rev (queue_rev lvl))) ->
+  let new_orders := if is_full then OrderMap.remove target_oid orders_map else OrderMap.add target_oid {| id := target_oid; size := (size target_ord - remove_qty)%Z; price := price target_ord |} orders_map in
+  ValidLevel new_orders lvl lvl_price.
+Proof.
+  intros orders_map lvl lvl_price target_oid target_ord remove_qty is_full Hlvl Hnotin.
+  apply ValidLevel_other; assumption.
+Qed.
 
 
 
@@ -869,16 +959,451 @@ Lemma reduce_liquidity_valid :
   ValidBook new_book.
 Proof.
   intros book msg Hbook Hmsg Hnot_submit.
-  unfold reduce_liquidity.
-  destruct (match event_type_val msg with
-            | ExecuteHidden => (None, 0%Z, false)
-            | _ => get_target_order_details book msg
-            end) as [[[target_oid|] remove_qty] is_full] eqn:Htarget.
-  - (* Target order found in book *)
-    admit.
-  - (* Target order not found *)
-    admit.
-Admitted.
+  destruct (reduce_liquidity book msg) as [new_book delta_rec] eqn:Hred.
+  unfold reduce_liquidity in Hred.
+  destruct (event_type_val msg) eqn:Hevent.
+  - (* Unknown *)
+    destruct (get_target_order_details book msg) as [[target_oid_opt remove_qty] is_full] eqn:Htarget.
+    destruct target_oid_opt as [target_oid|].
+    + (* Some *)
+      destruct (OrderMap.find target_oid (orders book)) as [target_ord|] eqn:Hfind.
+      * pose proof (get_target_order_details_qty_valid book msg target_oid remove_qty is_full target_ord Htarget Hfind) as Hvalid_qty.
+        unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg.
+        destruct Hmsg as [Hmsg_size [ord_m [Hfind_m [Hord_size Hside]]]].
+        rewrite Hfind in Hfind_m; injection Hfind_m as Heq_ord; subst ord_m.
+        assert (Hqty_bounds : (0 <= remove_qty <= size target_ord)%Z /\ (is_full = true -> remove_qty = size target_ord)) by (apply Hvalid_qty; lia).
+        destruct Hqty_bounds as [Hqty_range Hfull_eq].
+        destruct (direction msg) eqn:Hdir;
+        [ destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_asks]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hbids (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ]
+          | intros p l Hp;
+            cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_asks with (p:=p) (l:=l); exact Hp ]
+        | destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_bids]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hasks (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_bids with (p:=p) (l:=l); exact Hp
+          | intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ] ] ] .
+      * injection Hred as Heq_nb Heq_dt; subst new_book; exact Hbook.
+    + (* None *)
+      inversion Hred; subst. unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg. destruct Hmsg as [_ []].
+  - (* Submit *) contradiction Hnot_submit; reflexivity.
+  - (* Cancel *)
+    destruct (get_target_order_details book msg) as [[target_oid_opt remove_qty] is_full] eqn:Htarget.
+    destruct target_oid_opt as [target_oid|].
+    + (* Some *)
+      destruct (OrderMap.find target_oid (orders book)) as [target_ord|] eqn:Hfind.
+      * pose proof (get_target_order_details_qty_valid book msg target_oid remove_qty is_full target_ord Htarget Hfind) as Hvalid_qty.
+        unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg.
+        destruct Hmsg as [Hmsg_size [ord_m [Hfind_m [Hord_size Hside]]]].
+        rewrite Hfind in Hfind_m; injection Hfind_m as Heq_ord; subst ord_m.
+        assert (Hqty_bounds : (0 <= remove_qty <= size target_ord)%Z /\ (is_full = true -> remove_qty = size target_ord)) by (apply Hvalid_qty; lia).
+        destruct Hqty_bounds as [Hqty_range Hfull_eq].
+        destruct (direction msg) eqn:Hdir;
+        [ destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_asks]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hbids (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ]
+          | intros p l Hp;
+            cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_asks with (p:=p) (l:=l); exact Hp ]
+        | destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_bids]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hasks (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_bids with (p:=p) (l:=l); exact Hp
+          | intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ] ] ] .
+      * injection Hred as Heq_nb Heq_dt; subst new_book; exact Hbook.
+    + (* None *)
+      inversion Hred; subst. unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg. destruct Hmsg as [_ []].
+  - (* Delete *)
+    destruct (get_target_order_details book msg) as [[target_oid_opt remove_qty] is_full] eqn:Htarget.
+    destruct target_oid_opt as [target_oid|].
+    + (* Some *)
+      destruct (OrderMap.find target_oid (orders book)) as [target_ord|] eqn:Hfind.
+      * pose proof (get_target_order_details_qty_valid book msg target_oid remove_qty is_full target_ord Htarget Hfind) as Hvalid_qty.
+        unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg.
+        destruct Hmsg as [Hmsg_size [ord_m [Hfind_m [Hord_size Hside]]]].
+        rewrite Hfind in Hfind_m; injection Hfind_m as Heq_ord; subst ord_m.
+        assert (Hqty_bounds : (0 <= remove_qty <= size target_ord)%Z /\ (is_full = true -> remove_qty = size target_ord)) by (apply Hvalid_qty; lia).
+        destruct Hqty_bounds as [Hqty_range Hfull_eq].
+        destruct (direction msg) eqn:Hdir;
+        [ destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_asks]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hbids (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ]
+          | intros p l Hp;
+            cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_asks with (p:=p) (l:=l); exact Hp ]
+        | destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_bids]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hasks (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_bids with (p:=p) (l:=l); exact Hp
+          | intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ] ] ] .
+      * injection Hred as Heq_nb Heq_dt; subst new_book; exact Hbook.
+    + (* None *)
+      inversion Hred; subst. unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg. destruct Hmsg as [_ []].
+  - (* ExecuteVisible *)
+    destruct (get_target_order_details book msg) as [[target_oid_opt remove_qty] is_full] eqn:Htarget.
+    destruct target_oid_opt as [target_oid|].
+    + (* Some *)
+      destruct (OrderMap.find target_oid (orders book)) as [target_ord|] eqn:Hfind.
+      * pose proof (get_target_order_details_qty_valid book msg target_oid remove_qty is_full target_ord Htarget Hfind) as Hvalid_qty.
+        unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg.
+        destruct Hmsg as [Hmsg_size [ord_m [Hfind_m [Hord_size Hside]]]].
+        rewrite Hfind in Hfind_m; injection Hfind_m as Heq_ord; subst ord_m.
+        assert (Hqty_bounds : (0 <= remove_qty <= size target_ord)%Z /\ (is_full = true -> remove_qty = size target_ord)) by (apply Hvalid_qty; lia).
+        destruct Hqty_bounds as [Hqty_range Hfull_eq].
+        destruct (direction msg) eqn:Hdir;
+        [ destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_asks]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hbids (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ]
+          | intros p l Hp;
+            cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_asks with (p:=p) (l:=l); exact Hp ]
+        | destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_bids]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hasks (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_bids with (p:=p) (l:=l); exact Hp
+          | intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ] ] ] .
+      * injection Hred as Heq_nb Heq_dt; subst new_book; exact Hbook.
+    + (* None *)
+      inversion Hred; subst. unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg. destruct Hmsg as [_ []].
+  - (* ExecuteHidden *)
+    inversion Hred; subst; exact Hbook.
+  - (* CrossTrade *)
+    destruct (get_target_order_details book msg) as [[target_oid_opt remove_qty] is_full] eqn:Htarget.
+    destruct target_oid_opt as [target_oid|].
+    + (* Some *)
+      destruct (OrderMap.find target_oid (orders book)) as [target_ord|] eqn:Hfind.
+      * pose proof (get_target_order_details_qty_valid book msg target_oid remove_qty is_full target_ord Htarget Hfind) as Hvalid_qty.
+        unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg.
+        destruct Hmsg as [Hmsg_size [ord_m [Hfind_m [Hord_size Hside]]]].
+        rewrite Hfind in Hfind_m; injection Hfind_m as Heq_ord; subst ord_m.
+        assert (Hqty_bounds : (0 <= remove_qty <= size target_ord)%Z /\ (is_full = true -> remove_qty = size target_ord)) by (apply Hvalid_qty; lia).
+        destruct Hqty_bounds as [Hqty_range Hfull_eq].
+        destruct (direction msg) eqn:Hdir;
+        [ destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_asks]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hbids (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ]
+          | intros p l Hp;
+            cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_asks with (p:=p) (l:=l); exact Hp ]
+        | destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_bids]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hasks (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_bids with (p:=p) (l:=l); exact Hp
+          | intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ] ] ] .
+      * injection Hred as Heq_nb Heq_dt; subst new_book; exact Hbook.
+    + (* None *)
+      inversion Hred; subst. unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg. destruct Hmsg as [_ []].
+  - (* TradingHalt *)
+    destruct (get_target_order_details book msg) as [[target_oid_opt remove_qty] is_full] eqn:Htarget.
+    destruct target_oid_opt as [target_oid|].
+    + (* Some *)
+      destruct (OrderMap.find target_oid (orders book)) as [target_ord|] eqn:Hfind.
+      * pose proof (get_target_order_details_qty_valid book msg target_oid remove_qty is_full target_ord Htarget Hfind) as Hvalid_qty.
+        unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg.
+        destruct Hmsg as [Hmsg_size [ord_m [Hfind_m [Hord_size Hside]]]].
+        rewrite Hfind in Hfind_m; injection Hfind_m as Heq_ord; subst ord_m.
+        assert (Hqty_bounds : (0 <= remove_qty <= size target_ord)%Z /\ (is_full = true -> remove_qty = size target_ord)) by (apply Hvalid_qty; lia).
+        destruct Hqty_bounds as [Hqty_range Hfull_eq].
+        destruct (direction msg) eqn:Hdir;
+        [ destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_asks]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hbids (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [bids] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ]
+          | intros p l Hp;
+            cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_asks with (p:=p) (l:=l); exact Hp ]
+        | destruct Hside as [lvl [Hfind_lvl [Hin_lvl Hnot_in_bids]]];
+          destruct Hbook as [Hbids Hasks];
+          pose proof (Hasks (price target_ord) lvl Hfind_lvl) as Hlvl_valid;
+          pose proof (apply_queue_reduction_valid (orders book) lvl (price target_ord) target_oid remove_qty is_full target_ord Hlvl_valid Hfind Hqty_range Hfull_eq Hin_lvl) as Hred_valid;
+          destruct (apply_queue_reduction target_oid remove_qty lvl is_full) as [[new_level d] sp] eqn:Happ;
+          rewrite Hfind_lvl in Hred; cbn in Hred; rewrite Happ in Hred; cbn in Hred;
+          injection Hred as Heq_nb Heq_dt; subst new_book;
+          unfold ValidBook; split;
+          [ intros p l Hp;
+            cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+            apply Hnot_in_bids with (p:=p) (l:=l); exact Hp
+          | intros p l Hp;
+            destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
+            [ apply Z.eqb_eq in Heq_p; subst p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
+            | apply Z.eqb_neq in Heq_p;
+              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2
+              | cbn [asks] in Hp; rewrite PriceMapFacts.remove_neq_o in Hp by auto;
+                cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
+                intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
+                destruct Hl_valid2 as [_ [_ [_ Hprice]]]; destruct (Hprice target_oid q_pos Hin_q) as [ord [Hfind_ord Heq_p2]];
+                rewrite Hfind in Hfind_ord; injection Hfind_ord as Heq_ord; subst ord; apply Heq_p; symmetry; exact Heq_p2 ] ] ] ] .
+      * injection Hred as Heq_nb Heq_dt; subst new_book; exact Hbook.
+    + (* None *)
+      inversion Hred; subst. unfold ValidMessage in Hmsg. rewrite Hevent in Hmsg. rewrite Htarget in Hmsg. destruct Hmsg as [_ []].
+Qed.
 
 Lemma process_initial_order_valid :
   forall (book : t) (msg : message),
@@ -888,8 +1413,146 @@ Lemma process_initial_order_valid :
   ValidBook (process_initial_order book msg).
 Proof.
   intros book msg Hbook Hmsg Hsubmit.
-  admit.
-Admitted.
+  unfold process_initial_order.
+  unfold ValidMessage in Hmsg. rewrite Hsubmit in Hmsg.
+  destruct Hmsg as [Hsize Hnotin_orders].
+  destruct Hbook as [Hbids Hasks].
+  destruct (direction msg) eqn:Hdir; simpl.
+  - (* Buy *)
+    split; simpl.
+    + intros p lvl Hp.
+      destruct (Z.eqb p (price (order_val msg))) eqn:Heq_p.
+      * apply Z.eqb_eq in Heq_p. subst p.
+        rewrite PriceMapFacts.add_eq_o in Hp by reflexivity. injection Hp as Heq_l. subst lvl.
+        destruct (PriceMap.find (price (order_val msg)) (bids book)) as [old_l|] eqn:Hfind_old.
+        -- pose proof (Hbids (price (order_val msg)) old_l Hfind_old) as Hvalid_old.
+           unfold ValidLevel in *. destruct Hvalid_old as [Hq [Hnodup [Hvol Hprice]]].
+           split; [|split; [|split]].
+           ++ simpl. apply ValidQueue_app_one.
+              ** reflexivity.
+              ** exact Hq.
+              ** intro Hin. pose proof (in_queue_in_orders (rev (queue_rev old_l)) (orders book) 0%Z (id (order_val msg)) Hq Hin) as [ord_ex Hfind_ex].
+                 rewrite Hnotin_orders in Hfind_ex. discriminate.
+              ** lia.
+           ++ simpl. apply NoDup_OIDs_app.
+              ** exact Hnodup.
+              ** simpl. split; auto.
+              ** intros x Hin. intro Hin2. simpl in Hin2. destruct Hin2 as [Heq|[]]. subst x.
+                 pose proof (in_queue_in_orders (rev (queue_rev old_l)) (orders book) 0%Z (id (order_val msg)) Hq Hin) as [ord_ex Hfind_ex].
+                 rewrite Hnotin_orders in Hfind_ex. discriminate.
+           ++ simpl. rewrite queue_volume_app. simpl.
+              rewrite queue_volume_orders_add.
+              ** rewrite OrderMapFacts.add_eq_o by reflexivity. rewrite Hvol. lia.
+              ** intro Hin. pose proof (in_queue_in_orders (rev (queue_rev old_l)) (orders book) 0%Z (id (order_val msg)) Hq Hin) as [ord_ex Hfind_ex].
+                 rewrite Hnotin_orders in Hfind_ex. discriminate.
+           ++ intros oid q_pos Hin. simpl in Hin. apply in_app_iff in Hin. destruct Hin as [Hin | Hin].
+              ** destruct (Hprice oid q_pos Hin) as [ord_ex [Hfind_ord Heq_p]].
+                 exists ord_ex. split; [|exact Heq_p].
+                 rewrite OrderMapFacts.add_neq_o; [exact Hfind_ord|].
+                 intro Heq. subst oid. rewrite Hnotin_orders in Hfind_ord. discriminate.
+              ** simpl in Hin. destruct Hin as [Heq | []]. inversion Heq; subst.
+                 exists (order_val msg). split; [|reflexivity].
+                 apply OrderMapFacts.add_eq_o. reflexivity.
+        -- unfold ValidLevel. simpl. split; [|split; [|split]].
+           ++ split; [reflexivity|]. exists (order_val msg). split.
+              ** apply OrderMapFacts.add_eq_o. reflexivity.
+              ** exact I.
+           ++ split; [intro H; contradiction|exact I].
+           ++ rewrite OrderMapFacts.add_eq_o by reflexivity. simpl. lia.
+           ++ intros oid q_pos Hin. simpl in Hin. destruct Hin as [Heq | []]. inversion Heq; subst.
+              exists (order_val msg). split; [|reflexivity].
+              apply OrderMapFacts.add_eq_o. reflexivity.
+      * apply Z.eqb_neq in Heq_p.
+        rewrite PriceMapFacts.add_neq_o in Hp by auto.
+        pose proof (Hbids p lvl Hp) as Hvalid_lvl.
+        unfold ValidLevel in *. destruct Hvalid_lvl as [Hq [Hnodup [Hvol Hprice]]].
+        split; [|split; [|split]].
+        -- apply ValidQueue_orders_add; [|exact Hq]. intro Hin. pose proof (in_queue_in_orders _ _ _ _ Hq Hin) as [? Hf]. rewrite Hnotin_orders in Hf. discriminate.
+        -- exact Hnodup.
+        -- rewrite queue_volume_orders_add; [|intro Hin; pose proof (in_queue_in_orders _ _ _ _ Hq Hin) as [? Hf]; rewrite Hnotin_orders in Hf; discriminate]. exact Hvol.
+        -- intros oid q_pos Hin. destruct (Hprice oid q_pos Hin) as [ord_ex [Hfind_ord Heq_p2]].
+           exists ord_ex. split; [|exact Heq_p2].
+           rewrite OrderMapFacts.add_neq_o; [exact Hfind_ord|].
+           intro Heq. subst oid. rewrite Hnotin_orders in Hfind_ord. discriminate.
+    + intros p lvl Hp.
+      pose proof (Hasks p lvl Hp) as Hvalid_lvl.
+      unfold ValidLevel in *. destruct Hvalid_lvl as [Hq [Hnodup [Hvol Hprice]]].
+      split; [|split; [|split]].
+      * apply ValidQueue_orders_add; [|exact Hq]. intro Hin. pose proof (in_queue_in_orders _ _ _ _ Hq Hin) as [? Hf]. rewrite Hnotin_orders in Hf. discriminate.
+      * exact Hnodup.
+      * rewrite queue_volume_orders_add; [|intro Hin; pose proof (in_queue_in_orders _ _ _ _ Hq Hin) as [? Hf]; rewrite Hnotin_orders in Hf; discriminate]. exact Hvol.
+      * intros oid q_pos Hin. destruct (Hprice oid q_pos Hin) as [ord_ex [Hfind_ord Heq_p2]].
+        exists ord_ex. split; [|exact Heq_p2].
+        rewrite OrderMapFacts.add_neq_o; [exact Hfind_ord|].
+        intro Heq. subst oid. rewrite Hnotin_orders in Hfind_ord. discriminate.
+  - (* Sell *)
+    split; simpl.
+    + intros p lvl Hp.
+      pose proof (Hbids p lvl Hp) as Hvalid_lvl.
+      unfold ValidLevel in *. destruct Hvalid_lvl as [Hq [Hnodup [Hvol Hprice]]].
+      split; [|split; [|split]].
+      * apply ValidQueue_orders_add; [|exact Hq]. intro Hin. pose proof (in_queue_in_orders _ _ _ _ Hq Hin) as [? Hf]. rewrite Hnotin_orders in Hf. discriminate.
+      * exact Hnodup.
+      * rewrite queue_volume_orders_add; [|intro Hin; pose proof (in_queue_in_orders _ _ _ _ Hq Hin) as [? Hf]; rewrite Hnotin_orders in Hf; discriminate]. exact Hvol.
+      * intros oid q_pos Hin. destruct (Hprice oid q_pos Hin) as [ord_ex [Hfind_ord Heq_p2]].
+        exists ord_ex. split; [|exact Heq_p2].
+        rewrite OrderMapFacts.add_neq_o; [exact Hfind_ord|].
+        intro Heq. subst oid. rewrite Hnotin_orders in Hfind_ord. discriminate.
+    + intros p lvl Hp.
+      destruct (Z.eqb p (price (order_val msg))) eqn:Heq_p.
+      * apply Z.eqb_eq in Heq_p. subst p.
+        rewrite PriceMapFacts.add_eq_o in Hp by reflexivity. injection Hp as Heq_l. subst lvl.
+        destruct (PriceMap.find (price (order_val msg)) (asks book)) as [old_l|] eqn:Hfind_old.
+        -- pose proof (Hasks (price (order_val msg)) old_l Hfind_old) as Hvalid_old.
+           unfold ValidLevel in *. destruct Hvalid_old as [Hq [Hnodup [Hvol Hprice]]].
+           split; [|split; [|split]].
+           ++ simpl. apply ValidQueue_app_one.
+              ** reflexivity.
+              ** exact Hq.
+              ** intro Hin. pose proof (in_queue_in_orders (rev (queue_rev old_l)) (orders book) 0%Z (id (order_val msg)) Hq Hin) as [ord_ex Hfind_ex].
+                 rewrite Hnotin_orders in Hfind_ex. discriminate.
+              ** lia.
+           ++ simpl. apply NoDup_OIDs_app.
+              ** exact Hnodup.
+              ** simpl. split; auto.
+              ** intros x Hin. intro Hin2. simpl in Hin2. destruct Hin2 as [Heq|[]]. subst x.
+                 pose proof (in_queue_in_orders (rev (queue_rev old_l)) (orders book) 0%Z (id (order_val msg)) Hq Hin) as [ord_ex Hfind_ex].
+                 rewrite Hnotin_orders in Hfind_ex. discriminate.
+           ++ simpl. rewrite queue_volume_app. simpl.
+              rewrite queue_volume_orders_add.
+              ** rewrite OrderMapFacts.add_eq_o by reflexivity. rewrite Hvol. lia.
+              ** intro Hin. pose proof (in_queue_in_orders (rev (queue_rev old_l)) (orders book) 0%Z (id (order_val msg)) Hq Hin) as [ord_ex Hfind_ex].
+                 rewrite Hnotin_orders in Hfind_ex. discriminate.
+           ++ intros oid q_pos Hin. simpl in Hin. apply in_app_iff in Hin. destruct Hin as [Hin | Hin].
+              ** destruct (Hprice oid q_pos Hin) as [ord_ex [Hfind_ord Heq_p]].
+                 exists ord_ex. split; [|exact Heq_p].
+                 rewrite OrderMapFacts.add_neq_o; [exact Hfind_ord|].
+                 intro Heq. subst oid. rewrite Hnotin_orders in Hfind_ord. discriminate.
+              ** simpl in Hin. destruct Hin as [Heq | []]. inversion Heq; subst.
+                 exists (order_val msg). split; [|reflexivity].
+                 apply OrderMapFacts.add_eq_o. reflexivity.
+        -- unfold ValidLevel. simpl. split; [|split; [|split]].
+           ++ split; [reflexivity|]. exists (order_val msg). split.
+              ** apply OrderMapFacts.add_eq_o. reflexivity.
+              ** exact I.
+           ++ split; [intro H; contradiction|exact I].
+           ++ rewrite OrderMapFacts.add_eq_o by reflexivity. simpl. lia.
+           ++ intros oid q_pos Hin. simpl in Hin. destruct Hin as [Heq | []]. inversion Heq; subst.
+              exists (order_val msg). split; [|reflexivity].
+              apply OrderMapFacts.add_eq_o. reflexivity.
+      * apply Z.eqb_neq in Heq_p.
+        rewrite PriceMapFacts.add_neq_o in Hp by auto.
+        pose proof (Hasks p lvl Hp) as Hvalid_lvl.
+        unfold ValidLevel in *. destruct Hvalid_lvl as [Hq [Hnodup [Hvol Hprice]]].
+        split; [|split; [|split]].
+        -- apply ValidQueue_orders_add; [|exact Hq]. intro Hin. pose proof (in_queue_in_orders _ _ _ _ Hq Hin) as [? Hf]. rewrite Hnotin_orders in Hf. discriminate.
+        -- exact Hnodup.
+        -- rewrite queue_volume_orders_add; [|intro Hin; pose proof (in_queue_in_orders _ _ _ _ Hq Hin) as [? Hf]; rewrite Hnotin_orders in Hf; discriminate]. exact Hvol.
+        -- intros oid q_pos Hin. destruct (Hprice oid q_pos Hin) as [ord_ex [Hfind_ord Heq_p2]].
+           exists ord_ex. split; [|exact Heq_p2].
+           rewrite OrderMapFacts.add_neq_o; [exact Hfind_ord|].
+           intro Heq. subst oid. rewrite Hnotin_orders in Hfind_ord. discriminate.
+Qed.
 
 Theorem process_message_valid :
   forall (book : t) (msg : message),
