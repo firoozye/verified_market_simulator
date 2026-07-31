@@ -24,6 +24,9 @@
               ps: with ps; [
                 sortedcontainers
                 pytest
+                scipy 
+                pandas
+                matplotlib
               ]
             ))
             ruff
