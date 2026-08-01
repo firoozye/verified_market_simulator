@@ -39,10 +39,10 @@ let balance key order_id sz left right =
         if height ll >= height lr then
           make_node lk loid lsz ll (make_node key order_id sz lr right)
         else
-          match lr with
+          (match lr with
           | Node (_, lrk, lroid, lrsz, _, lrl, lrr) ->
               make_node lrk lroid lrsz (make_node lk loid lsz ll lrl) (make_node key order_id sz lrr right)
-          | Leaf -> assert false
+          | Leaf -> assert false)
     | Leaf -> assert false
   else if hr > hl + 2 then
     match right with
@@ -50,10 +50,10 @@ let balance key order_id sz left right =
         if height rr >= height rl then
           make_node rk roid rsz (make_node key order_id sz left rl) rr
         else
-          match rl with
+          (match rl with
           | Node (_, rlk, rloid, rlsz, _, rll, rlr) ->
               make_node rlk rloid rlsz (make_node key order_id sz left rll) (make_node rk roid rsz rlr rr)
-          | Leaf -> assert false
+          | Leaf -> assert false)
     | Leaf -> assert false
   else
     make_node key order_id sz left right
@@ -133,7 +133,7 @@ let cancel oid remove_qty is_full_remove q =
         let new_id_to_seq = IntMap.remove oid q.id_to_seq in
         ({ q with tree = new_tree; id_to_seq = new_id_to_seq }, delta, start_pos)
       else
-        # For a partial cancel, we don't delete the node, we just update its size
+        (* For a partial cancel, we don't delete the node, we just update its size *)
         let rec update_size = function
           | Leaf -> Leaf
           | Node (_, k, oid_node, s, _, left, right) ->

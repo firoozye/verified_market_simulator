@@ -1,7 +1,7 @@
-From Stdlib Require Export Extraction.
-From Stdlib Require Export ExtrOcamlBasic.
-From Stdlib Require Export ExtrOcamlZInt.
-From Stdlib Require Export ExtrOcamlNatInt.
+From Coq Require Export Extraction.
+From Coq Require Export ExtrOcamlBasic.
+From Coq Require Export ExtrOcamlZInt.
+From Coq Require Export ExtrOcamlNatInt.
 
 Require Import proofs.Models.
 Require Import proofs.MarketBook.

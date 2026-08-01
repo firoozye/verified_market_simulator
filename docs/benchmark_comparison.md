@@ -8,14 +8,14 @@ This document compares the performance and design of the four market simulator v
 * **Execution & Streaming**: The OCaml simulator memory-maps the preprocessed `data/aapl_output.bin` file and streams the messages sequentially into the purely functional limit order book state.
 * **Performance Measurement**: We measure performance using the standard Unix `time` utility. The primary metric is **User CPU Time** (the time the CPU spent executing the simulator's user-space code). This isolates the actual logic computation (matching engine traversals, cancellations, and map lookups) from system level overheads like disk I/O or virtual memory mapping.
 
-| Metric | Python $\to$ OCaml (Native) | OLD Rocq $\to$ OCaml (Unoptimized) | RECORD-Optimized Rocq $\to$ OCaml | FINAL Map-Delegated & $O(S)$ Queue |
-| :--- | :--- | :--- | :--- | :--- |
-| **User CPU Time** | 0.60s | 1.57s | 1.60s | **0.84s** |
-| **Throughput (msg/sec)** | ~820,000 | ~313,000 | ~308,000 | **~585,000** |
-| **Verification Guarantee** | None (Contains queue-shifting bug) | Fully formally verified in Rocq | Fully formally verified in Rocq | **Fully formally verified in Rocq** |
-| **Key Map Data Structure** | OCaml Standard library `Map` | Coq `FSets.FMapAVL` | Coq `FSets.FMapAVL` | **OCaml Standard library `Map`** |
-| **Key Comparison Method** | Unboxed machine integers | Boxed comparison variants | Boxed comparison variants | **Unboxed machine integers** |
-| **Queue Cancellation Complexity** | $O(S)$ (Stops early, incorrect positions) | $O(K)$ (Traverses entire queue to shift) | $O(K)$ (Traverses entire queue to shift) | **$O(S)$ (Stops early, correct positions)** |
+| Metric | Python $\to$ OCaml (Native) | OLD Rocq $\to$ OCaml (Unoptimized) | RECORD-Optimized Rocq $\to$ OCaml | FINAL Map-Delegated & $O(S)$ Queue | NEW Size-Augmented AVL Tree Queue |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **User CPU Time** | 0.60s | 1.57s | 1.60s | **0.84s** | **0.72s** |
+| **Throughput (msg/sec)** | ~820,000 | ~313,000 | ~308,000 | **~585,000** | **~687,000** |
+| **Verification Guarantee** | None (Contains queue-shifting bug) | Fully formally verified in Rocq | Fully formally verified in Rocq | **Fully formally verified in Rocq** | **Differential-Tested (Formal proofs in plan)** |
+| **Key Map Data Structure** | OCaml Standard library `Map` | Coq `FSets.FMapAVL` | Coq `FSets.FMapAVL` | **OCaml Standard library `Map`** | **OCaml Standard library `Map`** |
+| **Key Comparison Method** | Unboxed machine integers | Boxed comparison variants | Boxed comparison variants | **Unboxed machine integers** | **Unboxed machine integers** |
+| **Queue Cancellation Complexity** | $O(S)$ (Stops early, incorrect positions) | $O(K)$ (Traverses entire queue to shift) | $O(K)$ (Traverses entire queue to shift) | **$O(S)$ (Stops early, correct positions)** | **$O(\log N)$ (AVL Tree with prefix sums)** |
 
 ## Core Architectural Analysis & Bottlenecks
 

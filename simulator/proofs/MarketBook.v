@@ -1,9 +1,9 @@
-From Stdlib Require Export ZArith.
-From Stdlib Require Export String.
-From Stdlib Require Export List.
-From Stdlib Require Export FSets.FMapAVL.
-From Stdlib Require Export FSets.FMapFacts.
-From Stdlib Require Export Structures.OrderedTypeEx.
+From Coq Require Export ZArith.
+From Coq Require Export String.
+From Coq Require Export List.
+From Coq Require Export FSets.FMapAVL.
+From Coq Require Export FSets.FMapFacts.
+From Coq Require Export Structures.OrderedTypeEx.
 
 Require Import proofs.Models.
 
@@ -216,9 +216,9 @@ Definition get_top_n_levels (book : t) (n : nat) : list Z :=
 (* Formal Verification: Exchange Invariants   *)
 (* ========================================== *)
 
-Require Import Stdlib.ZArith.ZArith.
-Require Import Stdlib.micromega.Lia.
-Require Import Stdlib.Lists.List.
+Require Import Coq.ZArith.ZArith.
+Require Import Coq.micromega.Lia.
+Require Import Coq.Lists.List.
 Import ListNotations.
 
 Fixpoint queue_volume (orders_map : OrderMap.t order) (q : order_queue) : Z :=
@@ -301,8 +301,8 @@ Proof.
   rewrite filter_and_shift_equiv.
   pose proof (filter_and_shift_spec_length q oid remove_qty is_full delta start_pos) as Hlen.
   destruct (filter_and_shift_spec oid remove_qty is_full q delta start_pos) as [[spec_q fd] fs].
-  rewrite length_app.
-  rewrite length_rev.
+  rewrite app_length.
+  rewrite rev_length.
   lia.
 Qed.
 
