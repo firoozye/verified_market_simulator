@@ -3,7 +3,8 @@ type cancel_callback = order_id:int -> unit
 
 module type S = sig
   type t
-  val init : unit -> t
+  val init : allow_aggressive:bool -> t
+  val update_market_state : t -> best_bid:int -> best_ask:int -> unit
   val submit_limit : t -> price:int -> size:int -> side:Models.side -> int
   val cancel : t -> order_id:int -> unit
   
