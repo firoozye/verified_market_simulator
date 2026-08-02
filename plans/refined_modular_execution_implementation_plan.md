@@ -76,8 +76,6 @@ type action =
   | Modify of int * int               (* order_id, new_size *)
 
 let reconcile (active : active_order list) (desired : desired_quote list) (side : Models.side) : action list =
-  (* 1. Map resting orders by price to check for existing priority *)
-  let resting_by_price = List.fold_left (fun acc ord -> 
     Map.add ord.price ord acc
   ) Map.empty active in
 
