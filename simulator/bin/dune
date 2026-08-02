@@ -7,3 +7,8 @@
  (name coordinator)
  (public_name coordinator)
  (libraries unix yojson))
+
+(executable
+ (name mean_reversion_runner)
+ (public_name mean_reversion_runner)
+ (libraries unix bigarray yojson simulator_lib))
