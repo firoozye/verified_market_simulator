@@ -248,7 +248,8 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
         order = { id; size = sz; price }
       } in
       
-      (* Process scheduled algorithm actions whose latency delay has expired *)
+      (* Drain and process any strategy order actions whose simulated execution latency has expired.
+         Calculates realized slippage relative to the pre-execution mid price. *)
       let rec process_pending () =
         match !pending_actions with
         | (t_exec, action) :: rest when t_exec <= time_ns ->
@@ -285,11 +286,12 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
                 let best_bid = match PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
                 let best_bid_vol = match PriceMap.max_binding_opt !current_eb.market_book.bids with Some (_, level) -> level.total_volume | None -> 0 in
                 
-                (* Write binary state update and fills *)
+                (* Send binary state updates and fill records over Unix pipes to the strategy, 
+                   then parse incoming order submissions and cancellations. *)
                 write_state_bin oc time_ns msg best_bid best_bid_vol best_ask best_ask_vol !current_eb.algo_book.position !current_eb.algo_book.pnl;
                 write_fills_bin oc (List.rev !current_fills);
                 current_fills := [];
-                (try
+                 (try
                    let num_actions = read_int32_le_chan ic in
                    let rec read_actions acc count =
                      if count = 0 then List.rev acc
@@ -317,7 +319,8 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
           total_slippage := !total_slippage + (slippage * report.filled_size)
         ) market_fills;
         
-        (* Verification Logic *)
+        (* Validate the in-memory book state against external verification binary snapshots.
+           Sentinel values of +/- 9999999999 indicate empty price levels in the test fixture. *)
         (match verify_buf with
          | Some v_buf ->
              let rec try_verify () =
