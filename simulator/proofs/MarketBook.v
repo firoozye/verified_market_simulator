@@ -448,6 +448,11 @@ Proof.
       * subst bound. replace (q_pos + delta + size ord)%Z with (q_pos + size ord + delta)%Z by lia. exact IH.
 Qed.
 
+(* [queue_volume_compat] states that if two order maps contain identical order entries
+   for all order IDs present in queue q, then calculating the sum of volume over q
+   yields identical values on both maps.
+   Proof strategy: Induction on the queue list. The inductive step destructs the head
+   order, rewrites the map lookup using the compatibility hypothesis, and applies IH. *)
 Lemma queue_volume_compat :
   forall q orders_map new_orders,
   NoDup_OIDs q ->
@@ -463,6 +468,9 @@ Proof.
     + erewrite IH; eauto. intros oid HIn. apply Hcompat. right. exact HIn.
 Qed.
 
+(* [queue_volume_shift] asserts that if a target order ID is not present in queue q,
+   then applying the order removal/shifting filter (which targets target_oid) has
+   no effect on the total volume of the queue. *)
 Lemma queue_volume_shift :
   forall q orders_map target_oid remove_qty is_full delta start_pos new_q fd fs,
   ~ In target_oid (map fst q) ->
