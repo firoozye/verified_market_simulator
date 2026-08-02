@@ -48,54 +48,7 @@ let int_of_side = function
   | Buy -> 1
   | Sell -> -1
 
-let read_int32_le_chan ic =
-  let buf = Bytes.create 4 in
-  really_input ic buf 0 4;
-  Bytes.get_int32_le buf 0 |> Int32.to_int
-
-let read_action_chan ic =
-  let buf = Bytes.create 26 in
-  really_input ic buf 0 26;
-  let action_type_int = Bytes.get_uint8 buf 0 in
-  let direction_int = Bytes.get_int8 buf 1 in
-  let id = Bytes.get_int64_le buf 2 |> int_of_int64_safe in
-  let price = Bytes.get_int64_le buf 10 |> int_of_int64_safe in
-  let size = Bytes.get_int64_le buf 18 |> int_of_int64_safe in
-  {
-    event_type = event_type_of_int action_type_int;
-    direction = side_of_int direction_int;
-    time_ns = 0;
-    order = { id; size; price };
-  }
-
-let write_state_bin oc time_ns msg best_bid best_bid_vol best_ask best_ask_vol position pnl =
-  let buf = Backtest_utils.pack_state_bin
-    (int_of_event_type msg.event_type)
-    (int_of_side msg.direction)
-    time_ns
-    msg.order.id
-    msg.order.size
-    msg.order.price
-    best_bid
-    best_bid_vol
-    best_ask
-    best_ask_vol
-    position
-    pnl
-  in
-  output_bytes oc buf;
-  flush oc
-
-let write_fills_bin oc fills =
-  let num_fills = List.length fills in
-  let count_buf = Bytes.create 4 in
-  Bytes.set_int32_le count_buf 0 (Int32.of_int num_fills);
-  output_bytes oc count_buf;
-  List.iter (fun (report : Algo_book.executed_order_report) ->
-    let buf = Backtest_utils.pack_fill_bin report.is_fully_filled report.order_id report.filled_size report.price in
-    output_bytes oc buf
-  ) fills;
-  flush oc
+(* Binary IPC Mappings and protocols are now handled inside the Subprocess_harness module *)
 
 let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt_opt warmup_seconds stride_out_opt latency_us =
   Printf.printf "Memory mapping file: %s\n" path;
@@ -202,12 +155,11 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
   let count = ref 0 in
   let current_eb = ref { Execution_book.empty with market_book = book_with_bids } in
   
-  let strategy_ch_in, strategy_ch_out = match strategy_cmd_opt with
-    | None -> (None, None)
+  let sub_harness = match strategy_cmd_opt with
+    | None -> None
     | Some cmd ->
         Printf.printf "Launching strategy: %s\n" cmd;
-        let (ic, oc) = Unix.open_process cmd in
-        (Some ic, Some oc)
+        Some (Subprocess_harness.init cmd latency_us)
   in
   let current_fills = ref [] in
   let next_wakeup_time = ref 0 in
@@ -215,7 +167,6 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
   let total_slippage = ref 0 in
   
   (* Latency event queue *)
-  let latency_ns = latency_us * 1000 in
   let pending_actions = ref [] in
 
   let get_mid_price book =
@@ -279,33 +230,22 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
         let mid_before = get_mid_price !current_eb.market_book in
 
         if time_ns >= !next_wakeup_time then begin
-           (match strategy_ch_in, strategy_ch_out with
-            | Some ic, Some oc ->
+           (match sub_harness with
+            | Some h ->
                 let best_ask = match PriceMap.min_binding_opt !current_eb.market_book.asks with Some (p, _) -> p | None -> 0 in
                 let best_ask_vol = match PriceMap.min_binding_opt !current_eb.market_book.asks with Some (_, level) -> level.total_volume | None -> 0 in
                 let best_bid = match PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
                 let best_bid_vol = match PriceMap.max_binding_opt !current_eb.market_book.bids with Some (_, level) -> level.total_volume | None -> 0 in
                 
-                (* Send binary state updates and fill records over Unix pipes to the strategy, 
-                   then parse incoming order submissions and cancellations. *)
-                write_state_bin oc time_ns msg best_bid best_bid_vol best_ask best_ask_vol !current_eb.algo_book.position !current_eb.algo_book.pnl;
-                write_fills_bin oc (List.rev !current_fills);
+                Subprocess_harness.write_state h time_ns msg best_bid best_bid_vol best_ask best_ask_vol !current_eb.algo_book.position !current_eb.algo_book.pnl;
+                Subprocess_harness.write_fills h (List.rev !current_fills);
                 current_fills := [];
-                 (try
-                   let num_actions = read_int32_le_chan ic in
-                   let rec read_actions acc count =
-                     if count = 0 then List.rev acc
-                     else
-                       let action = read_action_chan ic in
-                       read_actions (action :: acc) (count - 1)
-                   in
-                   let actions = read_actions [] num_actions in
-                   List.iter (fun action ->
-                     let t_exec = time_ns + latency_ns in
-                     pending_actions := List.sort (fun (t1, _) (t2, _) -> compare t1 t2) ((t_exec, action) :: !pending_actions)
-                   ) actions
-                 with End_of_file -> ());
-            | _ -> ());
+                
+                let actions = Subprocess_harness.read_actions h time_ns in
+                List.iter (fun (t_exec, action) ->
+                  pending_actions := List.sort (fun (t1, _) (t2, _) -> compare t1 t2) ((t_exec, action) :: !pending_actions)
+                ) actions
+            | None -> ());
            next_wakeup_time := !next_wakeup_time + wakeup_interval;
            if !next_wakeup_time <= time_ns then next_wakeup_time := time_ns + wakeup_interval
         end;
@@ -431,6 +371,10 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
   let str_levels = List.map string_of_int final_levels in
   Printf.fprintf snapshot_out "%s\n" (String.concat "," str_levels);
   close_out snapshot_out;
+
+  (match sub_harness with
+   | Some h -> Subprocess_harness.close h
+   | None -> ());
 
   (match verify_fd with
    | Some v_fd ->
