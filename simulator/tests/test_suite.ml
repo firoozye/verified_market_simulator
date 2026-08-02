@@ -115,10 +115,92 @@ let test_size_augmented_queue () =
   done;
   Printf.printf "test_size_augmented_queue passed!\n"
 
+let test_mm_reconcile () =
+  let open Simulator_lib.Mm_utils in
+  let active = [
+    { id = 1; price = 100; size = 10 };
+    { id = 2; price = 101; size = 20 };
+  ] in
+  let desired = [
+    { price = 100; size = 10 };
+    { price = 102; size = 30 };
+  ] in
+  let actions = reconcile active desired Models.Buy in
+  let has_cancel_2 = List.exists (function Cancel 2 -> true | _ -> false) actions in
+  let has_submit_102 = List.exists (function Submit (102, 30, Models.Buy) -> true | _ -> false) actions in
+  let has_action_1 = List.exists (function Cancel 1 | Modify (1, _) | Submit (100, _, _) -> true | _ -> false) actions in
+  assert has_cancel_2;
+  assert has_submit_102;
+  assert (not has_action_1);
+  Printf.printf "test_mm_reconcile passed!\n"
+
+let test_volatility_stop () =
+  let open Simulator_lib.Mm_utils in
+  assert (calculate_volatility_stop 100 105 3 = true);
+  assert (calculate_volatility_stop 100 102 3 = false);
+  Printf.printf "test_volatility_stop passed!\n"
+
+let test_avellaneda_stoikov () =
+  let open Simulator_lib.Mm_utils.AvellanedaStoikov in
+  let params = { gamma = 0.1; sigma = 2.0; kappa = 1.5; terminal_t = 100.0 } in
+  let r_mid = calculate_reservation_price params ~mid:100.0 ~position:0 ~time_left:10.0 in
+  let r_long = calculate_reservation_price params ~mid:100.0 ~position:5 ~time_left:10.0 in
+  let r_short = calculate_reservation_price params ~mid:100.0 ~position:(-5) ~time_left:10.0 in
+  assert (r_mid = 100.0);
+  assert (r_long < 100.0);
+  assert (r_short > 100.0);
+  let (da, db) = calculate_optimal_spreads params ~time_left:10.0 in
+  assert (da > 0.0);
+  assert (db > 0.0);
+  Printf.printf "test_avellaneda_stoikov passed!\n"
+
+let test_exec_slicing () =
+  let open Simulator_lib.Exec_utils.Slicing in
+  let twap_slices = twap ~total_volume:100 ~steps:4 in
+  assert (twap_slices = [25; 25; 25; 25]);
+  let vwap_slices = vwap ~total_volume:1000 ~steps:2 ~volume_curve:[0.3; 0.7] in
+  assert (vwap_slices = [300; 700]);
+  Printf.printf "test_exec_slicing passed!\n"
+
+let test_almgren_chriss () =
+  let open Simulator_lib.Exec_utils.AlmgrenChriss in
+  let params = {
+    total_volume = 1000;
+    total_steps = 5;
+    risk_aversion = 0.1;
+    temp_impact = 0.2;
+    perm_impact = 0.1;
+    volatility = 0.15;
+  } in
+  let trajectory = calculate_trajectory params in
+  assert (List.length trajectory = 6);
+  assert (List.nth trajectory 0 = 1000);
+  assert (List.nth trajectory 5 = 0);
+  let rec check_decreasing = function
+    | [] | [_] -> true
+    | a :: b :: rest -> a >= b && check_decreasing (b :: rest)
+  in
+  assert (check_decreasing trajectory);
+  Printf.printf "test_almgren_chriss passed!\n"
+
+let test_cartea_jaimungal () =
+  let open Simulator_lib.Exec_utils.CarteaJaimungal in
+  let params = { phi = 0.05; alpha = 0.1; lambda = 1.0 } in
+  let t_pos_drift = calculate_target params ~current_pos:100 ~drift:1.0 ~time_left:10.0 in
+  let t_neg_drift = calculate_target params ~current_pos:100 ~drift:(-1.0) ~time_left:10.0 in
+  assert (t_pos_drift > t_neg_drift);
+  Printf.printf "test_cartea_jaimungal passed!\n"
+
 let () =
   Printf.printf "Running OCaml Backtesting Orchestrator Unit Tests...\n";
   test_stride_bounds ();
   test_pack_state_bin ();
   test_pack_fill_bin ();
   test_size_augmented_queue ();
+  test_mm_reconcile ();
+  test_volatility_stop ();
+  test_avellaneda_stoikov ();
+  test_exec_slicing ();
+  test_almgren_chriss ();
+  test_cartea_jaimungal ();
   Printf.printf "All OCaml Orchestrator Unit Tests PASSED!\n"
