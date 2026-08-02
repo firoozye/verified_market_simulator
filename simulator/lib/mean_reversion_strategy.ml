@@ -117,10 +117,15 @@ let process params state book ~position ~interval_vol =
           let new_active = List.filter (fun (oid, _, _, _) -> oid <> id) active_out in
           apply_actions (Mm_utils.Cancel id :: acts_out, new_active, next_id) rest
       | Mm_utils.Modify (id, sz) :: rest ->
-          let new_active = List.map (fun (oid, side, p, s) ->
-            if oid = id then (oid, side, p, sz) else (oid, side, p, s)
-          ) active_out in
-          apply_actions (Mm_utils.Modify (id, sz) :: acts_out, new_active, next_id) rest
+          (try
+             let (_, side, p, _) = List.find (fun (oid, _, _, _) -> oid = id) active_out in
+             let new_active = List.filter (fun (oid, _, _, _) -> oid <> id) active_out in
+             let new_active = (next_id, side, p, sz) :: new_active in
+             let cancel_act = Mm_utils.Cancel id in
+             let submit_act = Mm_utils.Submit (p, sz, side) in
+             apply_actions (submit_act :: cancel_act :: acts_out, new_active, next_id + 1) rest
+           with Not_found ->
+             apply_actions (acts_out, active_out, next_id) rest)
     in
 
     let (concrete_actions, next_active_orders, next_id) =
