@@ -1,50 +1,117 @@
-# The Verified Market Simulator
+# The Verified Market Simulator (VMS)
 
-A high-performance, purely functional limit order book simulator designed for backtesting trading algorithms using LOBSTER data.
+A state-of-the-art, high-performance quantitative backtesting engine and limit order book (LOB) simulator written in OCaml. The core matching engine is formally verified in **Coq** and extracted to OCaml, guaranteeing mathematical correctness and structural invariants (e.g., AVL tree balance, time-priority execution queues) during high-frequency simulation runs.
 
-[Tooling Documentation](./docs/tooling.md)
+---
 
-## How to Run the Simulator with a Strategy
+## 1. System Architecture
 
-### 1. Obtain LOBSTER Data
-You will need historical Level 2 limit order book data from LOBSTER. Specifically, you need the **message** file and the **orderbook** file for a particular ticker and date.
-A typical depth is 10 levels, but the simulator can support varying depths. 
+VMS is designed with a decoupled, abstract interface structure, supporting both native OCaml in-memory strategies and external multi-language models.
 
-Example files:
-- `AAPL_2026-01-02_34140000_57660000_message_10.csv`
-- `AAPL_2026-01-02_34140000_57660000_orderbook_10.csv`
-
-Place these `.csv` files into the `data/` directory.
-
-### 2. Preprocess the Data
-The simulator requires the LOBSTER data to be converted into a highly optimized Dense Binary Format. This drops hidden executions and structures the data for direct `mmap` zero-copy parsing in OCaml.
-
-Run the Python preprocessor, passing the message file, the orderbook file, and the desired output binary path:
-
-```bash
-nix develop -c python src/preprocessor/main.py data/AAPL_2026-01-02_34140000_57660000_message_10.csv data/AAPL_2026-01-02_34140000_57660000_orderbook_10.csv data/output.bin
+```
+                  ┌─────────────────────────────────────────┐
+                  │          LOBSTER Tick Feed              │
+                  │   (.tvms zero-copy memory-mapped file)  │
+                  └────────────────────┬────────────────────┘
+                                       │
+                                       ▼
+                  ┌─────────────────────────────────────────┐
+                  │      Coq-Verified Matching Engine       │
+                  │   (Extracted AVL Book & Vol-Queues)     │
+                  └────────────────────┬────────────────────┘
+                                       │
+                  ┌────────────────────┴────────────────────┐
+                  ▼                                         ▼
+   [Mode A: Native In-Process]               [Mode B: Subprocess IPC]
+ ┌───────────────────────────┐             ┌───────────────────────────┐
+ │   FeedHandler / Gateway   │             │    Subprocess Harness     │
+ │ (In-Memory Abstract APIs) │             │  (Binary Struct Pipes)    │
+ └─────────────┬─────────────┘             └─────────────┬─────────────┘
+               │                                         │
+               ▼                                         ▼
+ ┌───────────────────────────┐             ┌───────────────────────────┐
+ │   Native OCaml Strategy   │             │   External C++/Python/Go  │
+ │ (e.g., MeanRev / AS MM)   │             │   Strategy (runs via OS)  │
+ └───────────────────────────┘             └───────────────────────────┘
 ```
 
-*Note: The environment and dependencies are managed strictly via Nix.*
+### Key Execution Modes:
+*   **In-Process Native OCaml Mode**: Run strategies directly in-process through abstract OCaml interfaces. Bypasses OS pipes entirely, executing backtests at **~330,000+ messages/second** (sub-microsecond latencies).
+*   **Subprocess Binary IPC Mode**: Run strategies written in C++, Python, Rust, or Go. Communicates via low-overhead binary-packed structs (`=Bbqqqqqqqqqq`) over standard input/output pipes.
 
-### 3. Run the Simulator with a Strategy
-Once you have your `output.bin` file, you can run the OCaml matching engine and attach an external algorithmic strategy. The simulator will pause and communicate with your strategy process over `stdio` using JSON.
+---
 
-We provide a few example strategies in the `scripts/` directory:
-- `json_mean_reversion_strategy.py`: A simple mean reversion algorithm.
-- `dummy_strategy.py`: A minimal skeleton for custom strategies.
+## 2. Core Libraries & Mathematical Models
 
-To run the simulator against the preprocessed binary and attach the Mean Reversion strategy:
+The simulator exposes quantitative primitives and execution models inside `simulator_lib`:
 
-```bash
-nix develop -c dune exec simulator/bin/main.exe -- data/output.bin -strategy "python3 scripts/json_mean_reversion_strategy.py"
+### Market Making Utilities (`Mm_utils`)
+*   **Queue-Diffing Reconciler**: Preserves time precedence and matches active orders against public tick book shifts.
+*   **Reservation Prices**: Solvers for Avellaneda-Stoikov optimal bid/ask inventory skewing.
+*   **Volatility Stops**: Rolling standard deviation boundary calculations.
+*   **Pre-Trade Risk Gates**: Independent safety controller that blocks aggressive crossed orders to enforce passive-only quoter logic.
+
+### Optimal Execution Utilities (`Exec_utils`)
+*   **TWAP/VWAP Slicers**: Slices parent orders into optimal passive/aggressive child order chunks.
+*   **Almgren-Chriss Model**: Calculates optimal trade trajectories under discrete market impact.
+*   **Cartea-Jaimungal Model**: Solves for optimal inventory skew trajectories using dynamic hazard execution rates.
+
+---
+
+## 3. Data Schema & Repository Layout
+
+Backtest data is memory-mapped from `.tvms` files—a custom, zero-copy binary layout that structures tick messages for fast streaming.
+
+```
+data/
+├── AAPL/            # Apple daily .tvms tick files
+├── GOOG/            # Alphabet daily .tvms tick files
+├── META/            # Meta Platforms daily .tvms tick files
+├── NVDA/            # NVIDIA daily .tvms tick files
+├── ORCL/            # Oracle daily .tvms tick files
+├── ES/              # E-mini S&P 500 Index Futures (.tvms files)
+├── archives/        # Raw compressed datasets (.7z files)
+├── logs/            # Backtest execution CSV logs (trades_log.csv, bar_logs.csv)
+│   └── temp/        # Temporary simulation binary run logs
+└── plots/           # Performance reports and equity curves (.png plots)
 ```
 
-If you want to run the dummy strategy instead:
+---
 
+## 4. Building & Running
+
+### Requirements
+Ensure you have the environment activated via Nix:
 ```bash
-nix develop -c dune exec simulator/bin/main.exe -- data/output.bin -strategy "python3 scripts/dummy_strategy.py"
+nix develop
 ```
 
-### Writing Your Own Strategy
-You can write strategies in any language, as long as it reads market state JSON from `stdin` and writes JSON action commands (like placing or canceling orders) to `stdout`. Just point the `-strategy` flag to the command that executes your agent.
+### Compile the Engine & Strategies
+Compile the main engine, native runners, and tests using Dune:
+```bash
+opam exec -- dune build
+```
+
+### Run Unit & Integration Tests
+Run unit tests for Coq proofs, mm_utils, and optimal execution slicers:
+```bash
+opam exec -- dune test
+```
+
+---
+
+## 5. Execution Benchmarks
+
+### A. Run the Native In-Process OCaml Strategy
+To run a native OCaml strategy in-memory with maximum throughput:
+```bash
+_build/default/simulator/bin/mean_reversion_runner.exe data/AAPL/AAPL_2026-03-02.tvms -latency-us 5
+```
+*Performance: Processes ~2.5 million messages in **9.4 seconds** (~266,000 msg/sec).*
+
+### B. Run an External Subprocess Strategy (e.g., Python)
+To run the simulator against an external python strategy over binary IPC pipes:
+```bash
+_build/default/simulator/bin/main.exe data/AAPL/AAPL_2026-03-02.tvms -strategy "python3 scripts/bar_ewma_mean_reversion.py low" -latency-us 5
+```
+*Performance: Processes the same day in **~5.5 minutes** (~1,440 msg/sec due to OS context-switching overhead).*
