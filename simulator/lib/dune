@@ -1,9 +1,10 @@
 (library
  (name simulator_models)
  (wrapped false)
- (modules models size_augmented_queue))
+ (libraries extracted_queue)
+ (modules models))
 
 (library
  (name simulator_lib)
- (libraries yojson extracted_proofs simulator_models)
+ (libraries yojson extracted_proofs extracted_queue simulator_models)
  (modules algo_book execution_book io market_book backtest_utils))

@@ -54,7 +54,7 @@ module PriceMap = Map.Make(Price)
 
 type price_level = {
   total_volume : int;
-  queue_rev : Size_augmented_queue.t;
+  queue_rev : Size_augmented_queue.queue_t;
 }
 
 type book = {
