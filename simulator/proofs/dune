@@ -4,7 +4,6 @@
  (modules Models SizeAugmentedQueue MarketBook))
 
 (rule
- (mode promote)
  (targets size_augmented_queue.ml market_book_extracted.ml)
  (deps Extraction.v Models.vo SizeAugmentedQueue.vo MarketBook.vo)
  (action

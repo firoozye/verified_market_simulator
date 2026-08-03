@@ -5,3 +5,4 @@ __pycache__
 /_build/
 *_extracted.ml
 *_extracted.mli
+simulator/proofs/size_augmented_queue.ml
