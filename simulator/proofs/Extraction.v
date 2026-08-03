@@ -76,5 +76,11 @@ Extract Constant MarketBook.asks => "(fun (r : Models.book) -> r.asks)".
 
 Extract Constant MarketBook.empty => "Models.empty_book".
 
+Extract Constant MarketBook.empty_queue => "Size_augmented_queue.empty".
+Extract Constant MarketBook.queue_is_empty => "Size_augmented_queue.is_empty".
+Extract Constant MarketBook.enqueue => "(fun oid pos sz q -> Size_augmented_queue.enqueue oid sz q)".
+Extract Constant MarketBook.cancel_queue => "(fun oid remove_qty is_full_remove q -> let (q', d, s) = Size_augmented_queue.cancel oid remove_qty is_full_remove q in ((q', d), s))".
+
+
 Set Extraction Output Directory ".".
 Extraction "market_book_extracted.ml" empty get_next_queue_position process_message process_initial_order get_top_n_levels.

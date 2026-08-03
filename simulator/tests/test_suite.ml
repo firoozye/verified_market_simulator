@@ -1,5 +1,5 @@
 open Simulator_lib.Backtest_utils
-open Simulator_lib.Size_augmented_queue
+open Size_augmented_queue
 
 let test_stride_bounds () =
   let w_t, s_t, e_t = calculate_stride_bounds 10_000 110_000 2 5 10 in

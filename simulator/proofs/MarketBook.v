@@ -54,9 +54,19 @@ Fixpoint filter_and_shift (oid : Z) (remove_qty : Z) (is_full_remove : bool)
         filter_and_shift oid remove_qty is_full_remove rest ((q_oid, (q_pos + delta)%Z) :: acc) delta start_pos
   end.
 
+Definition empty_queue : order_queue := nil.
+
+Definition queue_is_empty (q : order_queue) : bool :=
+  match q with nil => true | _ => false end.
+
+Definition enqueue (oid : Z) (pos : Z) (sz : Z) (q : order_queue) : order_queue :=
+  (oid, pos) :: q.
+
+Definition cancel_queue (oid : Z) (remove_qty : Z) (is_full_remove : bool) (q : order_queue) : (order_queue * Z * Z) :=
+  filter_and_shift oid remove_qty is_full_remove (rev q) nil 0%Z 0%Z.
+
 Definition apply_queue_reduction (oid : Z) (remove_qty : Z) (old_level : price_level) (is_full_remove : bool) : (price_level * Z * Z) :=
-  let queue := rev old_level.(queue_rev) in
-  let '(new_queue_rev, delta, start_pos) := filter_and_shift oid remove_qty is_full_remove queue nil 0%Z 0%Z in
+  let '(new_queue_rev, delta, start_pos) := cancel_queue oid remove_qty is_full_remove old_level.(queue_rev) in
   let new_total_volume := (old_level.(total_volume) - remove_qty)%Z in
   ({| total_volume := new_total_volume; queue_rev := new_queue_rev |}, delta, start_pos).
 
@@ -98,7 +108,7 @@ Definition reduce_liquidity (book : t) (msg : message) : (t * queue_position_del
         | Some level =>
             let new_volume := Z.max 0%Z (level.(total_volume) - remove_qty)%Z in
             let new_map :=
-              if (Z.eqb new_volume 0%Z) && (match level.(queue_rev) with nil => true | _ => false end) then
+              if (Z.eqb new_volume 0%Z) && (queue_is_empty level.(queue_rev)) then
                 PriceMap.remove msg.(order_val).(price) target_map
               else
                 PriceMap.add msg.(order_val).(price) {| total_volume := new_volume; queue_rev := level.(queue_rev) |} target_map
@@ -126,7 +136,7 @@ Definition reduce_liquidity (book : t) (msg : message) : (t * queue_position_del
             | Some old_level =>
                 let '(new_level, delta, start_pos) := apply_queue_reduction target_order_id remove_qty old_level is_full_remove in
                 let new_map :=
-                  if (Z.gtb new_level.(total_volume) 0%Z) || (match new_level.(queue_rev) with nil => false | _ => true end) then
+                  if (Z.gtb new_level.(total_volume) 0%Z) || negb (queue_is_empty new_level.(queue_rev)) then
                     PriceMap.add target_order.(price) new_level map
                   else
                     PriceMap.remove target_order.(price) map
@@ -155,8 +165,8 @@ Definition process_initial_order (book : t) (msg : message) : t :=
     let new_bids :=
       let level :=
         match PriceMap.find msg.(order_val).(price) book.(bids) with
-        | Some l => {| total_volume := (l.(total_volume) + msg.(order_val).(size))%Z; queue_rev := (msg.(order_val).(id), l.(total_volume)) :: l.(queue_rev) |}
-        | None => {| total_volume := msg.(order_val).(size); queue_rev := ((msg.(order_val).(id), 0%Z) :: nil) |}
+        | Some l => {| total_volume := (l.(total_volume) + msg.(order_val).(size))%Z; queue_rev := enqueue msg.(order_val).(id) l.(total_volume) msg.(order_val).(size) l.(queue_rev) |}
+        | None => {| total_volume := msg.(order_val).(size); queue_rev := enqueue msg.(order_val).(id) 0%Z msg.(order_val).(size) empty_queue |}
         end
       in
       PriceMap.add msg.(order_val).(price) level book.(bids)
@@ -166,8 +176,8 @@ Definition process_initial_order (book : t) (msg : message) : t :=
     let new_asks :=
       let level :=
         match PriceMap.find msg.(order_val).(price) book.(asks) with
-        | Some l => {| total_volume := (l.(total_volume) + msg.(order_val).(size))%Z; queue_rev := (msg.(order_val).(id), l.(total_volume)) :: l.(queue_rev) |}
-        | None => {| total_volume := msg.(order_val).(size); queue_rev := ((msg.(order_val).(id), 0%Z) :: nil) |}
+        | Some l => {| total_volume := (l.(total_volume) + msg.(order_val).(size))%Z; queue_rev := enqueue msg.(order_val).(id) l.(total_volume) msg.(order_val).(size) l.(queue_rev) |}
+        | None => {| total_volume := msg.(order_val).(size); queue_rev := enqueue msg.(order_val).(id) 0%Z msg.(order_val).(size) empty_queue |}
         end
       in
       PriceMap.add msg.(order_val).(price) level book.(asks)
@@ -764,7 +774,7 @@ Proof.
   assert (Hdelta_in: In target_oid (map fst (rev (queue_rev lvl))) -> (0 = 0)%Z) by auto.
   specialize (Hfilter Hdelta Hdelta_in).
   pose proof (filter_and_shift_equiv (rev (queue_rev lvl)) target_oid remove_qty is_full [] 0%Z 0%Z) as Hequiv.
-  unfold apply_queue_reduction.
+  unfold apply_queue_reduction, cancel_queue.
   rewrite Hequiv.
   destruct (filter_and_shift_spec target_oid remove_qty is_full (rev (queue_rev lvl)) 0%Z 0%Z) as [[new_q fd] fs] eqn:Hspec.
   rewrite app_nil_r.
@@ -985,11 +995,11 @@ Proof.
           [ intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1017,11 +1027,11 @@ Proof.
           | intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1059,11 +1069,11 @@ Proof.
           [ intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1091,11 +1101,11 @@ Proof.
           | intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1132,11 +1142,11 @@ Proof.
           [ intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1164,11 +1174,11 @@ Proof.
           | intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1205,11 +1215,11 @@ Proof.
           [ intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1237,11 +1247,11 @@ Proof.
           | intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1280,11 +1290,11 @@ Proof.
           [ intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1312,11 +1322,11 @@ Proof.
           | intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1353,11 +1363,11 @@ Proof.
           [ intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [bids] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [bids] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hbids p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;
@@ -1385,11 +1395,11 @@ Proof.
           | intros p l Hp;
             destruct (Z.eqb p (price target_ord)) eqn:Heq_p;
             [ apply Z.eqb_eq in Heq_p; subst p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks orders] in *; rewrite PriceMapFacts.add_eq_o in Hp by reflexivity; injection Hp as Heq_l; subst l; exact Hred_valid
               | cbn [asks] in Hp; rewrite PriceMapFacts.remove_eq_o in Hp by reflexivity; discriminate ]
             | apply Z.eqb_neq in Heq_p;
-              destruct (Z.gtb (total_volume new_level) 0 || match queue_rev new_level with [] => false | _ :: _ => true end);
+              destruct (Z.gtb (total_volume new_level) 0 || negb (queue_is_empty (queue_rev new_level)));
               [ cbn [asks] in Hp; rewrite PriceMapFacts.add_neq_o in Hp by auto;
                 cbn [orders]; pose proof (Hasks p l Hp) as Hl_valid2; apply level_other_valid; [exact Hl_valid2|];
                 intro Hin; apply in_map_iff in Hin; destruct Hin as [[oid q_pos] [Heq_oid Hin_q]]; simpl in Heq_oid; subst oid;

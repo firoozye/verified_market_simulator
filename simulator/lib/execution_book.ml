@@ -68,7 +68,7 @@ let process_new_algo_submit_order eb msg =
   let new_pos = ref eb.algo_book.position in
 
   let match_against_queue _price queue_rev =
-    let queue = List.rev queue_rev in
+    let queue = List.rev (Size_augmented_queue.queue_rev_list queue_rev) in
     List.iter (fun (order_id_int, _) ->
       if !remaining_size > 0 then
         match OrderMap.find_opt order_id_int eb.market_book.orders with

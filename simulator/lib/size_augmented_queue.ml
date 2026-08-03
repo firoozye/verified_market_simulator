@@ -17,6 +17,12 @@ let empty = {
   next_seq = 0;
 }
 
+let is_empty q =
+  match q.tree with
+  | Leaf -> true
+  | _ -> false
+
+
 let height = function
   | Leaf -> 0
   | Node (h, _, _, _, _, _, _) -> h

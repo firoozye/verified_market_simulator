@@ -1,3 +1,3 @@
 (test
  (name test_suite)
- (libraries unix bigarray yojson simulator_lib))
+ (libraries unix bigarray yojson simulator_models simulator_lib))
