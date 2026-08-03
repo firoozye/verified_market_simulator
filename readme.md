@@ -53,8 +53,8 @@ The simulator exposes quantitative primitives and execution models inside `simul
 
 ### Optimal Execution Utilities (`Exec_utils`)
 *   **TWAP/VWAP Slicers**: Slices parent orders into optimal passive/aggressive child order chunks.
-*   **Almgren-Chriss Model**: Calculates optimal trade trajectories under discrete market impact.
-*   **Cartea-Jaimungal Model**: Solves for optimal inventory skew trajectories using dynamic hazard execution rates.
+*   **Almgren-Chriss Trajectories**: Natively implements the Almgren-Chriss model (`Exec_utils.AlmgrenChriss`) to calculate optimal discrete position trajectories based on risk aversion, volatility, and market impact.
+*   **Cartea-Jaimungal Skews**: Natively implements the Cartea-Jaimungal model (`Exec_utils.CarteaJaimungal`) to compute drift-adjusted target inventory boundaries under dynamic execution hazards.
 
 ---
 
@@ -104,22 +104,18 @@ python3 src/preprocessor/main.py \
 
 ---
 
-## 4. Data Repository Layout
+## 4. Sample Data Repository Layout
 
-Backtest files are organized by ticker to scale efficiently:
+Below is a **suggested sample schema** for organizing backtest files within the `data/` folder. This structure isolates raw compressed files from the active memory-mapped backtest streams, ensuring scalability across multiple assets and years.
 
 ```
 data/
-├── AAPL/            # All daily AAPL .tvms tick files
-├── GOOG/            # GOOG .tvms files
-├── META/            # META .tvms files
-├── NVDA/            # NVDA .tvms files
-├── ORCL/            # ORCL .tvms files
-├── ES/              # ES Index Futures (.tvms files)
-├── archives/        # Raw compressed datasets (.7z files)
-├── logs/            # Backtest execution CSV logs (trades_log.csv, bar_logs.csv)
-│   └── temp/        # Temporary simulation binary run logs
-└── plots/           # Performance reports and equity curves (.png plots)
+├── <TICKER>/        # E.g., AAPL/, META/, NVDA/ - holds raw parsed daily .tvms binary streams.
+├── ES/              # CME Index Futures (e.g., E-mini S&P 500 ES.c.0 .tvms files)
+├── archives/        # Raw, compressed downloads (.7z or .zip archives) to keep active directories clean.
+├── logs/            # Backtest outcome data, including trades_log.csv and bar_logs.csv.
+│   └── temp/        # Temporary binary matching caches (.bin files) generated during IPC runs.
+└── plots/           # Performance reports, PnL curves, and equity plots (.png output files).
 ```
 
 ---
