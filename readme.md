@@ -58,18 +58,64 @@ The simulator exposes quantitative primitives and execution models inside `simul
 
 ---
 
-## 3. Data Schema & Repository Layout
+## 3. Data Retrieval & Preprocessing
 
-Backtest data is memory-mapped from `.tvms` files—a custom, zero-copy binary layout that structures tick messages for fast streaming.
+VMS uses optimized `.tvms` files (zero-copy memory-mapped binary layouts) for historical feed streaming. You can generate these files from LOBSTER CSV archives or Databento API MBP-10 streams.
+
+### A. Downloading LOBSTER Data
+VMS includes a scraper tool to query and download historical Level 2 LOB data from your php.lobsterdata.com account.
+1. Define your credentials in your shell environment:
+   ```bash
+   export LOBSTER_USER="your_email@domain.com"
+   export LOBSTER_PWD="your_password"
+   ```
+2. Query available dataset IDs:
+   ```bash
+   python3 scripts/download_lobster.py --list
+   ```
+3. Download and extract a dataset by ID:
+   ```bash
+   python3 scripts/download_lobster.py --id <archive_id> --output data/archives/AAPL.7z --extract
+   ```
+
+### B. Pulling Databento MBP-10 Data
+The Databento utility streams MBP-10 market data directly and compiles it to `.tvms` binary format.
+1. Define your API key:
+   ```bash
+   export DATABENTO_API_KEY="your_api_key"
+   ```
+2. Download CME Index Futures (continuous front-month contract):
+   ```bash
+   python3 scripts/download_databento.py ES.c.0 2025-03-03 --dataset GLBX.MDP3 --output-dir data/ES/
+   ```
+3. Download Nasdaq Equities (e.g., Apple):
+   ```bash
+   python3 scripts/download_databento.py AAPL 2026-03-02 --dataset XNAS.ITCH --output-dir data/AAPL/
+   ```
+
+### C. Preprocessing LOBSTER CSVs into TVMS Format
+If you already have extracted LOBSTER message and orderbook CSV files, compile them using the preprocessor:
+```bash
+python3 src/preprocessor/main.py \
+  data/AAPL/AAPL_2026-03-02_message.csv \
+  data/AAPL/AAPL_2026-03-02_orderbook.csv \
+  data/AAPL/AAPL_2026-03-02.tvms
+```
+
+---
+
+## 4. Data Repository Layout
+
+Backtest files are organized by ticker to scale efficiently:
 
 ```
 data/
-├── AAPL/            # Apple daily .tvms tick files
-├── GOOG/            # Alphabet daily .tvms tick files
-├── META/            # Meta Platforms daily .tvms tick files
-├── NVDA/            # NVIDIA daily .tvms tick files
-├── ORCL/            # Oracle daily .tvms tick files
-├── ES/              # E-mini S&P 500 Index Futures (.tvms files)
+├── AAPL/            # All daily AAPL .tvms tick files
+├── GOOG/            # GOOG .tvms files
+├── META/            # META .tvms files
+├── NVDA/            # NVDA .tvms files
+├── ORCL/            # ORCL .tvms files
+├── ES/              # ES Index Futures (.tvms files)
 ├── archives/        # Raw compressed datasets (.7z files)
 ├── logs/            # Backtest execution CSV logs (trades_log.csv, bar_logs.csv)
 │   └── temp/        # Temporary simulation binary run logs
@@ -78,7 +124,7 @@ data/
 
 ---
 
-## 4. Building & Running
+## 5. Building & Running
 
 ### Requirements
 Ensure you have the environment activated via Nix:
@@ -100,7 +146,7 @@ opam exec -- dune test
 
 ---
 
-## 5. Execution Benchmarks
+## 6. Execution Benchmarks
 
 ### A. Run the Native In-Process OCaml Strategy
 To run a native OCaml strategy in-memory with maximum throughput:
