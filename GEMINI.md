@@ -55,7 +55,7 @@ Instead of verifying OCaml code directly, we write our core data structures and 
   - `reduce_liquidity_valid`: Formally verified that `reduce_liquidity` preserves global `ValidBook` state across all reduction message types.
   - `process_initial_order_valid`: Formally verified that `process_initial_order` (Submit events) maintains valid book invariants upon adding new liquidity.
   - `process_message_valid`: **Top-Level Theorem**: Mathematically proved that processing ANY valid message (Submit, Cancel, Delete, ExecuteVisible, ExecuteHidden, or non-standard events) on a valid Limit Order Book yields a sound, consistent, and valid Limit Order Book.
-  - `tree_cancel_equiv`: Formally proved that canceling or updating an order's size in the optimized $O(\log n)$ Size-Augmented Tree perfectly matches the behavior of the $O(n)$ list-based queue. This is verified by reasoning about lists and proving homomorphism via `queue_rev_list_go`, guaranteeing that the tree swap introduces absolutely zero state discrepancies.
+  - `tree_enqueue_equiv` & `tree_cancel_equiv`: Formally proved that enqueuing orders, or canceling/updating an order's size in the optimized $O(\log n)$ Size-Augmented Tree perfectly matches the behavior of the $O(n)$ list-based queue. This is verified by reasoning about lists and proving homomorphism via `queue_rev_list_go`, guaranteeing that the tree swap introduces absolutely zero state discrepancies.
 
 ### 5. Documentation & Refactoring Plans
 - **Detailed Bottleneck & Benchmark Docs:** `docs/ANNOTATED_CHANGES.md` and `docs/benchmark_comparison.md`.
