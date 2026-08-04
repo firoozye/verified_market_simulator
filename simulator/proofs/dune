@@ -1,7 +1,7 @@
 (coq.theory
  (name proofs)
  (package simulator)
- (modules Models SizeAugmentedQueue MarketBook))
+ (modules Models SizeAugmentedQueue MarketBook SizeAugmentedQueueProofs TestUpdate))
 
 (rule
  (targets size_augmented_queue.ml market_book_extracted.ml)
