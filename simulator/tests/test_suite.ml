@@ -1,5 +1,5 @@
 open Simulator_lib.Backtest_utils
-open Simulator_lib.Size_augmented_queue
+open Size_augmented_queue
 
 let test_stride_bounds () =
   let w_t, s_t, e_t = calculate_stride_bounds 10_000 110_000 2 5 10 in
@@ -36,7 +36,7 @@ let test_pack_fill_bin () =
 
 let test_size_augmented_queue () =
   Random.init 42;
-  let q_tree = ref empty in
+  let q_tree = ref empty0 in
   let q_ref = ref [] in
   let active_ids = ref [] in
   
@@ -65,7 +65,7 @@ let test_size_augmented_queue () =
         let is_full = Random.bool () || current_sz = 1 in
         let remove_qty = if is_full then current_sz else 1 + Random.int current_sz in
         
-        let (tree_next, tree_delta, tree_pos) = cancel oid remove_qty is_full !q_tree in
+        let ((tree_next, tree_delta), tree_pos) = cancel oid remove_qty is_full !q_tree in
         
         let rec ref_cancel_helper acc_list acc_sz = function
           | [] -> (!q_ref, 0, 0)

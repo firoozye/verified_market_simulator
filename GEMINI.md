@@ -55,11 +55,12 @@ Instead of verifying OCaml code directly, we write our core data structures and 
   - `reduce_liquidity_valid`: Formally verified that `reduce_liquidity` preserves global `ValidBook` state across all reduction message types.
   - `process_initial_order_valid`: Formally verified that `process_initial_order` (Submit events) maintains valid book invariants upon adding new liquidity.
   - `process_message_valid`: **Top-Level Theorem**: Mathematically proved that processing ANY valid message (Submit, Cancel, Delete, ExecuteVisible, ExecuteHidden, or non-standard events) on a valid Limit Order Book yields a sound, consistent, and valid Limit Order Book.
+  - `tree_enqueue_equiv` & `tree_cancel_equiv`: Formally proved that enqueuing orders, or canceling/updating an order's size in the optimized $O(\log n)$ Size-Augmented Tree perfectly matches the behavior of the $O(n)$ list-based queue. This is verified by reasoning about lists and proving homomorphism via `queue_rev_list_go`, guaranteeing that the tree swap introduces absolutely zero state discrepancies.
 
 ### 5. Documentation & Refactoring Plans
 - **Detailed Bottleneck & Benchmark Docs:** `docs/ANNOTATED_CHANGES.md` and `docs/benchmark_comparison.md`.
 - **Refactoring Plans Directory:** `plans/` contains architectural design documents:
-  - `plans/refactoring_augmented_tree_plan.md`: Design to replace the $O(n)$ list-based queue (`queue_rev`) with an $O(\log n)$ size-augmented Red-Black tree via a homomorphic queue interface in Coq. *(Note: Action has not yet been taken on this plan; order queues currently remain list-based `queue_rev`).*
+  - `plans/refactoring_augmented_tree_plan.md`: Design to replace the $O(n)$ list-based queue (`queue_rev`) with an $O(\log n)$ size-augmented Red-Black tree via a homomorphic queue interface in Coq. *(Note: This has now been fully implemented, extracted, and mathematically verified in `SizeAugmentedQueueProofs.v`!)*
   - `plans/high_performance_verification_strategies.md`, `plans/strategy_a_implementation_plan.md`, `plans/rocq_ocaml_compilation_and_extraction_guide.md`.
 
 ## Testing & Validation

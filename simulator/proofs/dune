@@ -1,18 +1,24 @@
 (coq.theory
  (name proofs)
  (package simulator)
- (modules Models MarketBook))
+ (modules Models SizeAugmentedQueue MarketBook SizeAugmentedQueueProofs))
 
 (rule
- (targets market_book_extracted.ml)
- (deps Extraction.v Models.vo MarketBook.vo)
+ (targets size_augmented_queue.ml market_book_extracted.ml)
+ (deps Extraction.v Models.vo SizeAugmentedQueue.vo MarketBook.vo)
  (action
   (progn
    (run coqc -R . proofs Extraction.v)
-   (system "rm -f market_book_extracted.mli"))))
+   (system "rm -f market_book_extracted.mli size_augmented_queue.mli"))))
+
+(library
+ (name extracted_queue)
+ (wrapped false)
+ (flags (:standard -w -39-8))
+ (modules size_augmented_queue))
 
 (library
  (name extracted_proofs)
  (flags (:standard -w -39-8))
- (libraries simulator_models)
+ (libraries simulator_models extracted_queue)
  (modules market_book_extracted))

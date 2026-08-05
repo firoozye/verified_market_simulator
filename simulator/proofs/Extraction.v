@@ -4,9 +4,13 @@ From Coq Require Export ExtrOcamlZInt.
 From Coq Require Export ExtrOcamlNatInt.
 
 Require Import proofs.Models.
+Require Import proofs.SizeAugmentedQueue.
 Require Import proofs.MarketBook.
 
 Extraction Language OCaml.
+
+
+
 
 Extract Inductive Models.side => "Models.side" [ "Models.Buy" "Models.Sell" ].
 Extract Inductive Models.event_type => "Models.event_type" [
@@ -76,5 +80,11 @@ Extract Constant MarketBook.asks => "(fun (r : Models.book) -> r.asks)".
 
 Extract Constant MarketBook.empty => "Models.empty_book".
 
+Extract Constant MarketBook.empty_queue => "Size_augmented_queue.empty0".
+Extract Constant MarketBook.queue_is_empty => "Size_augmented_queue.is_empty0".
+Extract Constant MarketBook.enqueue => "(fun oid pos sz q -> Size_augmented_queue.enqueue oid sz q)".
+Extract Constant MarketBook.cancel_queue => "(fun oid remove_qty is_full_remove q -> let ((q', d), s) = Size_augmented_queue.cancel oid remove_qty is_full_remove q in ((q', d), s))".
+
 Set Extraction Output Directory ".".
+Extraction "size_augmented_queue.ml" SizeAugmentedQueue.empty SizeAugmentedQueue.is_empty SizeAugmentedQueue.enqueue SizeAugmentedQueue.cancel SizeAugmentedQueue.get_position SizeAugmentedQueue.queue_rev_list.
 Extraction "market_book_extracted.ml" empty get_next_queue_position process_message process_initial_order get_top_n_levels.
