@@ -436,3 +436,37 @@
   For OCaml 5 multicore processing, the slow-signal thread can write updated target pricing corridors to an immutable record and swap it atomically using OCaml's  Atomic  references. The
   fast-execution loop reads this reference on every tick without requiring mutexes or locks. This ensures the execution hot-path never experiences thread blocking or lock contention.
 
+
+---
+
+> how do your new plans work with the ocaml5_multicore and gaps roadmap?
+
+▾ Thought for 3s, 414 tokens
+  Aligning Architectural Safety
+
+  I've been thinking about the synergy between our Architectural Safety and OMS Design Plan and the OCaml 5 Multicore & Gaps Roadmap. The connection is really quite strong and direct;
+  they're very complementary.
+  The new architectural safety design plan works hand-in-glove with the OCaml 5 Multicore and Gaps roadmap, providing the concrete structural rules to implement the parallel engine safely.
+
+  ### 1. Enabling Linear Multicore Scaling (Phase 1)
+
+  In OCaml 5, sharing mutable state across CPU domains requires active lock management, which introduces thread blocking and compromises throughput. Because the new design forces the
+  matching engine and the OMS to be purely functional Mealy machines driven by tail-recursive loops, there is zero shared mutable state between worker domains. Each spawned domain runs its
+  own ticker backtest in isolation, allowing your CPU cores to scale linearly without any lock contention.
+  ──────
+  ### 2. Lock-Free Communication for Decoupled Loops (Phase 2)
+
+  The multicore roadmap requires the slow-signal thread (calculating macro-alpha) and the fast-execution thread (running the matching loop) to communicate. The architectural safety plan
+  solves this in OCaml 5 using Atomic Envelope Swapping ( Atomic.t ).
+
+  • The slow-signal thread writes updated pricing corridors to a new immutable record and swaps it atomically.
+  • The fast-execution thread performs a lightweight atomic read on every tick to fetch the latest boundaries.
+
+  This ensures that the two threads remain decoupled and can communicate without ever acquiring mutexes, preserving the sub-microsecond latency budget of the execution loop.
+  ──────
+  ### 3. Clear Division of Labor (OMS vs. Strategy)
+
+  The roadmap requires micro-order-placement analytics (such as queue position estimation and fill probabilities) to run on the hot path. Under the new design, these calculations are
+  housed entirely within the Strategy module. The OMS remains a simple compliance and routing gate. This division keeps the OMS codebase highly consolidated and formally verifiable in Coq,
+  while allowing you to iterate on strategy pricing models without affecting the core order book proofs.
+
