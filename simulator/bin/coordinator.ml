@@ -77,7 +77,7 @@ let run_local input strides workers warmup strategy_opt output_dir latency =
       let log_file = Filename.concat output_dir (Printf.sprintf "stride_%d.log" i) in
       
       let base_args = [|
-        "_build/default/simulator/bin/main.exe";
+        "main.exe";
         input;
         "-stride-index"; string_of_int i;
         "-stride-count"; string_of_int strides;
@@ -112,7 +112,7 @@ let run_local input strides workers warmup strategy_opt output_dir latency =
              Printf.printf "Stride %d finished successfully.\n%!" idx
          | _ ->
              Printf.printf "ERROR: Stride %d failed.\n%!" idx);
-        spawn_workers ()
+         spawn_workers ()
     | _ -> ()
   done;
   Printf.printf "All parallel strides completed.\n";
@@ -154,31 +154,112 @@ _build/default/simulator/bin/main.exe %s \
   Printf.printf "Once all tasks have finished running, aggregate the results using:\n";
   Printf.printf "  dune exec coordinator -- -aggregate -strides %d -output-dir %s\n\n" strides output_dir
 
+(* Finds all .tvms files recursively under the given directory *)
+let rec find_tvms_files dir =
+  if not (Sys.is_directory dir) then [dir]
+  else
+    let files = Sys.readdir dir in
+    Array.fold_left (fun acc f ->
+      let path = Filename.concat dir f in
+      if Sys.is_directory path then
+        acc @ find_tvms_files path
+      else if Filename.check_suffix f ".tvms" then
+        path :: acc
+      else acc
+    ) [] files
+
+(* Dynamic multi-ticker static worker pool broker with taskset core binding *)
+let run_multi_ticker input_dir workers cores_per_worker latency =
+  Printf.printf "=== Starting Multi-Ticker Static Worker Pool Broker ===\n";
+  let files = find_tvms_files input_dir in
+  let total_files = List.length files in
+  Printf.printf "Found %d TVMS files to process.\n" total_files;
+  Printf.printf "Worker Pool Size: %d workers | Cores per worker: %d | Latency: %d us\n%!" workers cores_per_worker latency;
+
+  let file_queue = ref files in
+  let active_workers = ref [] in (* List of (pid, worker_idx, file_path) *)
+  
+  let rec spawn_next worker_idx =
+    match !file_queue with
+    | [] -> ()
+    | file :: rest ->
+        file_queue := rest;
+        let start_core = worker_idx * cores_per_worker in
+        let end_core = start_core + cores_per_worker - 1 in
+        let cores_str = Printf.sprintf "%d-%d" start_core end_core in
+        
+        let log_file = Filename.concat "data/logs" (Printf.sprintf "worker_pool_%s.log" (Filename.basename file |> Filename.chop_extension)) in
+        let _ = if not (Sys.file_exists "data/logs") then Unix.mkdir "data/logs" 0o755 in
+        
+        let args = [|
+          "taskset";
+          "-c"; cores_str;
+          "_build/default/simulator/bin/decoupled_multicore_runner.exe";
+          file;
+          "-latency-us"; string_of_int latency
+        |] in
+        
+        let log_fd = Unix.openfile log_file [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC] 0o644 in
+        let pid = Unix.create_process "taskset" args Unix.stdin log_fd log_fd in
+        Unix.close log_fd;
+        
+        active_workers := (pid, worker_idx, file) :: !active_workers;
+        Printf.printf "Worker %d (Cores: %s): Processing %s (PID: %d)\n%!" worker_idx cores_str (Filename.basename file) pid
+  in
+
+  (* Fill the worker pool initially *)
+  for w = 0 to workers - 1 do
+    spawn_next w
+  done;
+
+  (* Monitor process completion and recycle core-allocated workers *)
+  while !active_workers <> [] do
+    let pid, status = Unix.wait () in
+    match List.partition (fun (p, _, _) -> p = pid) !active_workers with
+    | [(p, idx, file)], remaining ->
+        active_workers := remaining;
+        (match status with
+         | Unix.WEXITED 0 ->
+             Printf.printf "Worker %d: Completed %s successfully.\n%!" idx (Filename.basename file)
+         | _ ->
+             Printf.printf "ERROR: Worker %d: Failed on %s.\n%!" idx (Filename.basename file));
+        spawn_next idx
+    | _ -> ()
+  done;
+  Printf.printf "=== Multi-Ticker Static Worker Pool Completed ===\n"
+
 let () =
   let strides = ref 10 in
   let workers = ref 4 in
-  let input = ref "data/aapl_output.bin" in
+  let cores_per_worker = ref 4 in
+  let input = ref "" in
   let warmup = ref 3600 in
   let strategy = ref None in
   let mode = ref "local" in
   let output_dir = ref "data/output" in
   let aggregate_only = ref false in
   let latency = ref 5 in
+  let multi_ticker = ref false in
   
   let spec = [
     ("-strides", Arg.Set_int strides, "Number of strides to split data into");
     ("-workers", Arg.Set_int workers, "Max number of parallel local workers");
-    ("-input", Arg.Set_string input, "Path to the input binary data file");
+    ("-cores-per-worker", Arg.Set_int cores_per_worker, "Number of CPU cores allocated per worker process");
+    ("-input", Arg.Set_string input, "Path to the input binary data file or directory (for multi-ticker)");
     ("-warmup", Arg.Set_int warmup, "Warmup duration in seconds");
     ("-strategy", Arg.String (fun s -> strategy := Some s), "Strategy execution command");
     ("-mode", Arg.Symbol (["local"; "hpc"], (fun s -> mode := s)), "Execution mode (local | hpc)");
     ("-output-dir", Arg.Set_string output_dir, "Directory for output stride JSON results");
     ("-aggregate", Arg.Set aggregate_only, "Only aggregate existing stride result files");
     ("-latency-us", Arg.Set_int latency, "Algorithm execution latency in microseconds");
+    ("-multi-ticker", Arg.Set multi_ticker, "Enable multi-ticker static worker pool broker mode");
   ] in
   Arg.parse spec (fun _ -> ()) "OCaml Parallel Backtest Coordinator";
   
-  if !aggregate_only then
+  if !multi_ticker then
+    let input_path = if !input = "" then "data" else !input in
+    run_multi_ticker input_path !workers !cores_per_worker !latency
+  else if !aggregate_only then
     aggregate_results !output_dir !strides
   else if !mode = "hpc" then
     generate_hpc_script !input !strides !warmup !strategy !output_dir !latency

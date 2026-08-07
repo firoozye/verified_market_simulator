@@ -17,3 +17,8 @@
  (name multiticker_parallel_runner)
  (public_name multiticker_parallel_runner)
  (libraries unix bigarray yojson simulator_lib))
+
+(executable
+ (name decoupled_multicore_runner)
+ (public_name decoupled_multicore_runner)
+ (libraries unix bigarray yojson simulator_lib))
