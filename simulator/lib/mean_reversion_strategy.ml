@@ -42,46 +42,65 @@ let default_params = {
   quote_size = 10;
 }
 
-let process params state book ~position ~interval_vol =
+let calculate_slow_signal params state ~mid_price ~interval_vol =
+  let dt = 1.0 in
+  
+  (* 1. Update Volume Tracking *)
+  let svol_fact = exp (-. dt /. params.svol_lambda) in
+  let lvol_fact = exp (-. dt /. params.lvol_lambda) in
+  let new_svol = svol_fact *. state.svol +. (1.0 -. svol_fact) *. interval_vol in
+  let new_lvol = lvol_fact *. state.lvol +. (1.0 -. lvol_fact) *. interval_vol in
+  let nvol = new_svol /. max new_lvol 1e-5 in
+  let nvol = max 0.2 (min 5.0 nvol) in
+
+  (* 2. Update Log Price EWMA *)
+  let log_mid = log mid_price in
+  let w_prev = match state.w with Some v -> v | None -> log_mid in
+  let w_fact = exp (-. dt /. (params.w_lambda /. nvol)) in
+  let new_w = w_fact *. w_prev +. (1.0 -. w_fact) *. log_mid in
+
+  (* 3. Update price variance and volatility *)
+  let dlog = log_mid -. new_w in
+  let pvar_fact = exp (-. dt /. params.pvar_lambda) in
+  let new_pvar = pvar_fact *. state.pvar +. (1.0 -. pvar_fact) *. (dlog ** 2.0) in
+  let vol = sqrt (max new_pvar 1e-8) in
+
+  (* 4. Quote Spreads log-width *)
+  let half_width_log = max (float_of_int params.min_half_width_ticks /. mid_price) (params.half_width_multiplier *. vol) in
+
+  let next_state = {
+    svol = new_svol;
+    lvol = new_lvol;
+    w = Some new_w;
+    pvar = new_pvar;
+    active_orders = state.active_orders;
+    next_order_id = state.next_order_id;
+  } in
+
+  let corr = {
+    Corridor_protocol.log_w = new_w;
+    half_width_log;
+    variance = new_pvar;
+    timestamp_ns = 0L;
+  } in
+  (next_state, corr)
+
+let calculate_fast_quotes params state book corr ~position =
   let best_bid = match PriceMap.max_binding_opt book.bids with Some (p, _) -> p | None -> 0 in
   let best_ask = match PriceMap.min_binding_opt book.asks with Some (p, _) -> p | None -> 0 in
   if best_bid = 0 || best_ask = 0 then (state, [])
   else
-    let mid_price = (float_of_int best_bid +. float_of_int best_ask) /. 2.0 in
-    let log_mid = log mid_price in
-    let dt = 1.0 in
-
-    (* 1. Update Volume Tracking *)
-    let svol_fact = exp (-. dt /. params.svol_lambda) in
-    let lvol_fact = exp (-. dt /. params.lvol_lambda) in
-    let new_svol = svol_fact *. state.svol +. (1.0 -. svol_fact) *. interval_vol in
-    let new_lvol = lvol_fact *. state.lvol +. (1.0 -. lvol_fact) *. interval_vol in
-    let nvol = new_svol /. max new_lvol 1e-5 in
-    let nvol = max 0.2 (min 5.0 nvol) in
-
-    (* 2. Update Log Price EWMA *)
-    let w_prev = match state.w with Some v -> v | None -> log_mid in
-    let w_fact = exp (-. dt /. (params.w_lambda /. nvol)) in
-    let new_w = w_fact *. w_prev +. (1.0 -. w_fact) *. log_mid in
-
-    (* 3. Update price variance and volatility *)
-    let dlog = log_mid -. new_w in
-    let pvar_fact = exp (-. dt /. params.pvar_lambda) in
-    let new_pvar = pvar_fact *. state.pvar +. (1.0 -. pvar_fact) *. (dlog ** 2.0) in
-    let vol = sqrt (max new_pvar 1e-8) in
-
-    (* 4. Reservation Price *)
-    let r_log = new_w -. (float_of_int position *. params.risk_aversion *. (vol ** 2.0)) in
+    (* Reservation Price *)
+    let r_log = corr.Corridor_protocol.log_w -. (float_of_int position *. params.risk_aversion *. corr.Corridor_protocol.variance) in
     let res_price = exp r_log in
 
-    (* 5. Quote Spreads *)
-    let half_width_log = max (float_of_int params.min_half_width_ticks /. mid_price) (params.half_width_multiplier *. vol) in
-    let bid_price = int_of_float (floor (res_price *. exp (-. half_width_log) +. 0.5)) in
-    let ask_price = int_of_float (floor (res_price *. exp half_width_log +. 0.5)) in
+    (* Quote Spreads *)
+    let bid_price = int_of_float (floor (res_price *. exp (-. corr.Corridor_protocol.half_width_log) +. 0.5)) in
+    let ask_price = int_of_float (floor (res_price *. exp corr.Corridor_protocol.half_width_log +. 0.5)) in
     let bid_price = min bid_price best_bid in
     let ask_price = max ask_price best_ask in
 
-    (* 6. Map active resting orders for reconciliation *)
+    (* Map active resting orders for reconciliation *)
     let active_bids = List.filter_map (fun (id, side, p, sz) ->
       if side = Buy then Some { Mm_utils.id; price = p; size = sz } else None
     ) state.active_orders in
@@ -106,7 +125,7 @@ let process params state book ~position ~interval_vol =
     let ask_actions = Mm_utils.reconcile active_asks desired_asks Sell in
     let raw_actions = bid_actions @ ask_actions in
 
-    (* 7. Assign concrete IDs and update active order tracking *)
+    (* Assign concrete IDs and update active order tracking *)
     let rec apply_actions (acts_out, active_out, next_id) = function
       | [] -> (List.rev acts_out, active_out, next_id)
       | Mm_utils.Submit (p, sz, side) :: rest ->
@@ -133,12 +152,18 @@ let process params state book ~position ~interval_vol =
     in
 
     let next_state = {
-      svol = new_svol;
-      lvol = new_lvol;
-      w = Some new_w;
-      pvar = new_pvar;
+      state with
       active_orders = next_active_orders;
       next_order_id = next_id;
     } in
 
     (next_state, concrete_actions)
+
+let process params state book ~position ~interval_vol =
+  let best_bid = match PriceMap.max_binding_opt book.bids with Some (p, _) -> p | None -> 0 in
+  let best_ask = match PriceMap.min_binding_opt book.asks with Some (p, _) -> p | None -> 0 in
+  if best_bid = 0 || best_ask = 0 then (state, [])
+  else
+    let mid_price = (float_of_int best_bid +. float_of_int best_ask) /. 2.0 in
+    let (next_state_slow, corr) = calculate_slow_signal params state ~mid_price ~interval_vol in
+    calculate_fast_quotes params next_state_slow book corr ~position

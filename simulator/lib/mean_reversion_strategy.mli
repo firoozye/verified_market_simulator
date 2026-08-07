@@ -23,7 +23,22 @@ type params = {
 
 val default_params : params
 
-(* Updates the strategy state and outputs the list of execution actions *)
+val calculate_slow_signal :
+  params ->
+  state ->
+  mid_price:float ->
+  interval_vol:float ->
+  state * Corridor_protocol.t
+
+val calculate_fast_quotes :
+  params ->
+  state ->
+  Models.book ->
+  Corridor_protocol.t ->
+  position:int ->
+  state * Mm_utils.action list
+
+(* Legacy combined entrypoint composed of the decoupled slow and fast steps *)
 val process : 
   params -> 
   state -> 
