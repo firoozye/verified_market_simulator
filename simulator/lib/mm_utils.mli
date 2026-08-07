@@ -27,3 +27,14 @@ module AvellanedaStoikov : sig
   (* delta_a, delta_b *)
   val calculate_optimal_spreads : params -> time_left:float -> float * float
 end
+
+module SplineBound : sig
+  type spline_params = {
+    q_threshold : float;
+    q_max : float;
+    penalty_max : float;
+    base_slope : float;
+  }
+
+  val calculate_penalty : spline_params -> float -> float
+end

@@ -64,3 +64,29 @@ module AvellanedaStoikov = struct
     let spread_half = (1.0 /. params.gamma) *. log val_term in
     (spread_half, spread_half)
 end
+
+module SplineBound = struct
+  type spline_params = {
+    q_threshold : float;
+    q_max : float;
+    penalty_max : float;
+    base_slope : float;
+  }
+
+  let calculate_penalty params q =
+    let abs_q = abs_float q in
+    let sign = if q >= 0.0 then 1.0 else -1.0 in
+    if abs_q <= params.q_threshold then
+      params.base_slope *. q
+    else if abs_q >= params.q_max then
+      sign *. params.penalty_max
+    else
+      let y = abs_q -. params.q_threshold in
+      let y_max = params.q_max -. params.q_threshold in
+      let d = params.base_slope *. params.q_threshold in
+      let c = params.base_slope in
+      (* Calculate the a coefficient for the cubic spline: a*y^3 + c*y + d = penalty_max at y_max *)
+      let a = (params.penalty_max -. d -. (c *. y_max)) /. (y_max ** 3.0) in
+      let val_pos = (a *. (y ** 3.0)) +. (c *. y) +. d in
+      sign *. val_pos
+end

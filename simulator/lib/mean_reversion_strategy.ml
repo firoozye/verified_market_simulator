@@ -90,8 +90,19 @@ let calculate_fast_quotes params state book corr ~position =
   let best_ask = match PriceMap.min_binding_opt book.asks with Some (p, _) -> p | None -> 0 in
   if best_bid = 0 || best_ask = 0 then (state, [])
   else
-    (* Reservation Price *)
-    let r_log = corr.Corridor_protocol.log_w -. (float_of_int position *. params.risk_aversion *. corr.Corridor_protocol.variance) in
+    (* Reservation Price using SplineBound for soft inventory clamping *)
+    let penalty =
+      if params.max_position <= 0 then
+        float_of_int position *. params.risk_aversion *. corr.Corridor_protocol.variance
+      else
+        let base_slope = params.risk_aversion *. corr.Corridor_protocol.variance in
+        let q_threshold = float_of_int params.max_position *. 0.7 in
+        let q_max = float_of_int params.max_position in
+        let penalty_max = base_slope *. q_threshold *. 3.0 in
+        let spline_p = { Mm_utils.SplineBound.q_threshold; q_max; penalty_max; base_slope } in
+        Mm_utils.SplineBound.calculate_penalty spline_p (float_of_int position)
+    in
+    let r_log = corr.Corridor_protocol.log_w -. penalty in
     let res_price = exp r_log in
 
     (* Quote Spreads *)
