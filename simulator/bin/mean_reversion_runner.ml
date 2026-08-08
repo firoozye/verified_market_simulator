@@ -41,7 +41,11 @@ let get_mid_price book =
   else if best_bid > 0 then best_bid
   else 0
 
-let process_file path latency_us =
+let process_file path latency_us csv_out_path_opt =
+  let recorder = match csv_out_path_opt with
+    | Some csv_path -> Some (Backtest_recorder.create csv_path)
+    | None -> None
+  in
   Printf.printf "Memory mapping TVMS file: %s\n%!" path;
   let fd = Unix.openfile path [Unix.O_RDONLY] 0 in
   let stats = Unix.fstat fd in
@@ -100,7 +104,25 @@ let process_file path latency_us =
         List.iter (fun (report : Algo_book.executed_order_report) ->
           let side_sign = if action.direction = Buy then 1 else -1 in
           let slippage = side_sign * (report.price - mid_before) in
-          total_slippage := !total_slippage + (slippage * report.filled_size)
+          total_slippage := !total_slippage + (slippage * report.filled_size);
+          (match recorder with
+           | Some rec_obj ->
+               let best_bid = match Market_book.PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
+               let best_ask = match Market_book.PriceMap.min_binding_opt !current_eb.market_book.asks with Some (p, _) -> p | None -> 0 in
+               let r = {
+                 Backtest_recorder.time_ns;
+                 event_type = "FILL";
+                 direction = (if action.direction = Buy then "BUY" else "SELL");
+                 price = report.price;
+                 size = report.filled_size;
+                 best_bid;
+                 best_ask;
+                 position = !current_eb.algo_book.position;
+                 pnl = float_of_int !current_eb.algo_book.pnl /. 10000.0;
+                 slippage = !total_slippage;
+               } in
+               Backtest_recorder.write_record rec_obj r
+           | None -> ())
         ) algo_fills;
         pending_actions := rest;
         process_pending time_ns
@@ -148,6 +170,24 @@ let process_file path latency_us =
       in
       strategy_state := next_strat;
       interval_vol := 0.0;
+      (match recorder with
+       | Some rec_obj ->
+           let best_bid = match Market_book.PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
+           let best_ask = match Market_book.PriceMap.min_binding_opt !current_eb.market_book.asks with Some (p, _) -> p | None -> 0 in
+           let r = {
+             Backtest_recorder.time_ns;
+             event_type = "WAKEUP";
+             direction = "NONE";
+             price = 0;
+             size = 0;
+             best_bid;
+             best_ask;
+             position = !current_eb.algo_book.position;
+             pnl = float_of_int !current_eb.algo_book.pnl /. 10000.0;
+             slippage = !total_slippage;
+           } in
+           Backtest_recorder.write_record rec_obj r
+       | None -> ());
 
       (* Convert reconciler actions to matching engine message events *)
       List.iter (fun act ->
@@ -187,7 +227,25 @@ let process_file path latency_us =
     List.iter (fun (report : Algo_book.executed_order_report) ->
       let side_sign = if msg.direction = Buy then -1 else 1 in
       let slippage = side_sign * (report.price - mid_before) in
-      total_slippage := !total_slippage + (slippage * report.filled_size)
+      total_slippage := !total_slippage + (slippage * report.filled_size);
+      (match recorder with
+       | Some rec_obj ->
+           let best_bid = match Market_book.PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
+           let best_ask = match Market_book.PriceMap.min_binding_opt !current_eb.market_book.asks with Some (p, _) -> p | None -> 0 in
+           let r = {
+             Backtest_recorder.time_ns;
+             event_type = "FILL";
+             direction = (if msg.direction = Buy then "SELL" else "BUY");
+             price = report.price;
+             size = report.filled_size;
+             best_bid;
+             best_ask;
+             position = !current_eb.algo_book.position;
+             pnl = float_of_int !current_eb.algo_book.pnl /. 10000.0;
+             slippage = !total_slippage;
+           } in
+           Backtest_recorder.write_record rec_obj r
+       | None -> ())
     ) market_fills;
 
     if !count mod 100000 = 0 && !count > 0 then
@@ -206,7 +264,25 @@ let process_file path latency_us =
         List.iter (fun (report : Algo_book.executed_order_report) ->
           let side_sign = if action.direction = Buy then 1 else -1 in
           let slippage = side_sign * (report.price - mid_before) in
-          total_slippage := !total_slippage + (slippage * report.filled_size)
+          total_slippage := !total_slippage + (slippage * report.filled_size);
+          (match recorder with
+           | Some rec_obj ->
+               let best_bid = match Market_book.PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
+               let best_ask = match Market_book.PriceMap.min_binding_opt !current_eb.market_book.asks with Some (p, _) -> p | None -> 0 in
+               let r = {
+                 Backtest_recorder.time_ns = 0;
+                 event_type = "FILL";
+                 direction = (if action.direction = Buy then "BUY" else "SELL");
+                 price = report.price;
+                 size = report.filled_size;
+                 best_bid;
+                 best_ask;
+                 position = !current_eb.algo_book.position;
+                 pnl = float_of_int !current_eb.algo_book.pnl /. 10000.0;
+                 slippage = !total_slippage;
+               } in
+               Backtest_recorder.write_record rec_obj r
+           | None -> ())
         ) algo_fills;
         pending_actions := rest;
         process_remaining_pending ()
@@ -222,20 +298,27 @@ let process_file path latency_us =
   Printf.printf "Final Position: %d shares\n" pos;
   Printf.printf "Total Slippage: %d ticks\n" !total_slippage;
   Printf.printf "===========================\n%!";
+  (match recorder with
+   | Some rec_obj -> Backtest_recorder.close rec_obj
+   | None -> ());
   Unix.close fd
 
 let () =
   let argc = Array.length Sys.argv in
   if argc < 2 then
-    Printf.printf "Usage: %s <tvms_dense_bin> [-latency-us <us>]\n" Sys.argv.(0)
+    Printf.printf "Usage: %s <tvms_dense_bin> [-latency-us <us>] [-csv-out <csv_path>]\n" Sys.argv.(0)
   else
     let latency_us = ref 5 in
+    let csv_out = ref None in
     let i = ref 2 in
     while !i < argc do
       if Sys.argv.(!i) = "-latency-us" && !i + 1 < argc then begin
         latency_us := int_of_string Sys.argv.(!i + 1);
         i := !i + 2
+      end else if Sys.argv.(!i) = "-csv-out" && !i + 1 < argc then begin
+        csv_out := Some Sys.argv.(!i + 1);
+        i := !i + 2
       end else
         i := !i + 1
     done;
-    process_file Sys.argv.(1) !latency_us
+    process_file Sys.argv.(1) !latency_us !csv_out
