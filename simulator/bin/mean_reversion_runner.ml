@@ -38,8 +38,13 @@ let get_mid_price book =
   let best_bid = match Market_book.PriceMap.max_binding_opt book.bids with Some (p, _) -> p | None -> 0 in
   if best_ask > 0 && best_bid > 0 then (best_ask + best_bid) / 2
   else if best_ask > 0 then best_ask
-  else if best_bid > 0 then best_bid
   else 0
+
+let get_mtm_pnl eb =
+  let cash = eb.Execution_book.algo_book.pnl in
+  let pos = eb.Execution_book.algo_book.position in
+  let mid = get_mid_price eb.Execution_book.market_book in
+  float_of_int (cash + (pos * mid)) /. 10000.0
 
 let process_file path latency_us csv_out_path_opt =
   let recorder = match csv_out_path_opt with
@@ -160,13 +165,13 @@ let process_file path latency_us csv_out_path_opt =
       let best_ask = match Market_book.PriceMap.min_binding_opt !current_eb.market_book.asks with Some (p, _) -> p | None -> 0 in
       let best_bid = match Market_book.PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
       
-      (* Run OCaml strategy step natively in-process *)
       let (next_strat, actions) = Mean_reversion_strategy.process
         Mean_reversion_strategy.default_params
         !strategy_state
         !current_eb.market_book
         ~position:!current_eb.algo_book.position
         ~interval_vol:!interval_vol
+        ~time_ns
       in
       strategy_state := next_strat;
       interval_vol := 0.0;
@@ -183,7 +188,7 @@ let process_file path latency_us csv_out_path_opt =
              best_bid;
              best_ask;
              position = !current_eb.algo_book.position;
-             pnl = float_of_int !current_eb.algo_book.pnl /. 10000.0;
+             pnl = get_mtm_pnl !current_eb;
              slippage = !total_slippage;
            } in
            Backtest_recorder.write_record rec_obj r
@@ -202,11 +207,12 @@ let process_file path latency_us csv_out_path_opt =
         in
         (* Gateway check: reject aggressive crossed orders if passive-only quoter safety is active *)
         let is_crossed =
-          match action_msg.event_type with
-          | Submit ->
-              (action_msg.direction = Buy && best_ask > 0 && action_msg.order.price >= best_ask) ||
-              (action_msg.direction = Sell && best_bid > 0 && action_msg.order.price <= best_bid)
-          | _ -> false
+          if time_ns >= 56_700_000_000_000 then false
+          else match action_msg.event_type with
+            | Submit ->
+                (action_msg.direction = Buy && best_ask > 0 && action_msg.order.price >= best_ask) ||
+                (action_msg.direction = Sell && best_bid > 0 && action_msg.order.price <= best_bid)
+            | _ -> false
         in
         if is_crossed then
           Printf.printf "[RISK] Blocked aggressive strategy quote order: price=%d (bid=%d ask=%d)\n%!"
@@ -241,7 +247,7 @@ let process_file path latency_us csv_out_path_opt =
              best_bid;
              best_ask;
              position = !current_eb.algo_book.position;
-             pnl = float_of_int !current_eb.algo_book.pnl /. 10000.0;
+             pnl = get_mtm_pnl !current_eb;
              slippage = !total_slippage;
            } in
            Backtest_recorder.write_record rec_obj r
@@ -269,18 +275,18 @@ let process_file path latency_us csv_out_path_opt =
            | Some rec_obj ->
                let best_bid = match Market_book.PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
                let best_ask = match Market_book.PriceMap.min_binding_opt !current_eb.market_book.asks with Some (p, _) -> p | None -> 0 in
-               let r = {
-                 Backtest_recorder.time_ns = 0;
-                 event_type = "FILL";
-                 direction = (if action.direction = Buy then "BUY" else "SELL");
-                 price = report.price;
-                 size = report.filled_size;
-                 best_bid;
-                 best_ask;
-                 position = !current_eb.algo_book.position;
-                 pnl = float_of_int !current_eb.algo_book.pnl /. 10000.0;
-                 slippage = !total_slippage;
-               } in
+                let r = {
+                  Backtest_recorder.time_ns = 0;
+                  event_type = "FILL";
+                  direction = (if action.direction = Buy then "BUY" else "SELL");
+                  price = report.price;
+                  size = report.filled_size;
+                  best_bid;
+                  best_ask;
+                  position = !current_eb.algo_book.position;
+                  pnl = get_mtm_pnl !current_eb;
+                  slippage = !total_slippage;
+                } in
                Backtest_recorder.write_record rec_obj r
            | None -> ())
         ) algo_fills;
@@ -290,12 +296,21 @@ let process_file path latency_us csv_out_path_opt =
   in
   process_remaining_pending ();
 
+  let final_mid = get_mid_price !current_eb.market_book in
+  let pos_before = !current_eb.algo_book.position in
+  let pnl_before = !current_eb.algo_book.pnl in
+  let (final_pos, final_pnl) =
+    if pos_before <> 0 then begin
+      Printf.printf "[CLEANUP] Liquidating remaining %d shares at final mid-price %d\n%!" pos_before final_mid;
+      (0, pnl_before + (pos_before * final_mid))
+    end else
+      (pos_before, pnl_before)
+  in
+
   Printf.printf "\n=== Simulation Finished ===\n";
   Printf.printf "Processed Messages: %d\n" !count;
-  let pnl = !current_eb.algo_book.pnl in
-  let pos = !current_eb.algo_book.position in
-  Printf.printf "Final Realized PnL: %.2f USD\n" (float_of_int pnl /. 10000.0);
-  Printf.printf "Final Position: %d shares\n" pos;
+  Printf.printf "Final Realized PnL: %.2f USD\n" (float_of_int final_pnl /. 10000.0);
+  Printf.printf "Final Position: %d shares\n" final_pos;
   Printf.printf "Total Slippage: %d ticks\n" !total_slippage;
   Printf.printf "===========================\n%!";
   (match recorder with

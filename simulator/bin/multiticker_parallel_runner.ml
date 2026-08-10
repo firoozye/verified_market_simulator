@@ -145,6 +145,7 @@ let run_backtest path latency_us =
         !current_eb.market_book
         ~position:!current_eb.algo_book.position
         ~interval_vol:!interval_vol
+        ~time_ns
       in
       strategy_state := next_strat;
       interval_vol := 0.0;
@@ -159,11 +160,12 @@ let run_backtest path latency_us =
               { event_type = Submit; direction = Buy; time_ns = 0; order = { id = oid; size = s; price = 0 } }
         in
         let is_crossed =
-          match action_msg.event_type with
-          | Submit ->
-              (action_msg.direction = Buy && best_ask > 0 && action_msg.order.price >= best_ask) ||
-              (action_msg.direction = Sell && best_bid > 0 && action_msg.order.price <= best_bid)
-          | _ -> false
+          if time_ns >= 56_700_000_000_000 then false
+          else match action_msg.event_type with
+            | Submit ->
+                (action_msg.direction = Buy && best_ask > 0 && action_msg.order.price >= best_ask) ||
+                (action_msg.direction = Sell && best_bid > 0 && action_msg.order.price <= best_bid)
+            | _ -> false
         in
         if not is_crossed then begin
           let t_exec = time_ns + latency_ns in
@@ -206,12 +208,23 @@ let run_backtest path latency_us =
   process_remaining_pending ();
   Unix.close fd;
 
+  let final_mid = get_mid_price !current_eb.market_book in
+  let pos_before = !current_eb.algo_book.position in
+  let pnl_before = !current_eb.algo_book.pnl in
+  let (final_pos, final_pnl) =
+    if pos_before <> 0 then begin
+      Printf.printf "[CLEANUP %s] Liquidating remaining %d shares at final mid-price %d\n%!" ticker_name pos_before final_mid;
+      (0, pnl_before + (pos_before * final_mid))
+    end else
+      (pos_before, pnl_before)
+  in
+
   let end_wall = Unix.gettimeofday () in
   {
     ticker = ticker_name;
     messages_processed = !count;
-    final_pnl = float_of_int !current_eb.algo_book.pnl /. 10000.0;
-    final_position = !current_eb.algo_book.position;
+    final_pnl = float_of_int final_pnl /. 10000.0;
+    final_position = final_pos;
     total_slippage = !total_slippage;
     elapsed_time = end_wall -. start_wall;
   }

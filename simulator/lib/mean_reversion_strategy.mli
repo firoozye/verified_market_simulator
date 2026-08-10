@@ -5,6 +5,10 @@ type state = {
   pvar : float;
   active_orders : (int * Models.side * int * int) list; (* id, side, price, size *)
   next_order_id : int;
+  (* EOD Close-Out Tracking state *)
+  close_out_start_pos : int option;
+  close_out_trajectory : int list option;
+  close_out_start_time : int option;
 }
 
 val default_state : state
@@ -36,13 +40,15 @@ val calculate_fast_quotes :
   Models.book ->
   Corridor_protocol.t ->
   position:int ->
+  time_ns:int ->
   state * Mm_utils.action list
 
-(* Legacy combined entrypoint composed of the decoupled slow and fast steps *)
+(* Combined entrypoint composed of the decoupled slow and fast steps *)
 val process : 
   params -> 
   state -> 
   Models.book -> 
   position:int -> 
   interval_vol:float -> 
+  time_ns:int ->
   state * Mm_utils.action list
