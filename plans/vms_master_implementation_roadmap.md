@@ -40,3 +40,10 @@ This master roadmap combines the OCaml 5 Domains-based parallel backtester desig
 *   **Deliverables**:
     *   Integrate `coq-of-ocaml` to parse the OCaml strategy definitions into Coq.
     *   Prove that the order generation rules satisfy passive-only and risk-collar correctness invariants.
+
+### Phase 5: Microstructure-driven NPV[LO] and Prob{fill} in Fast Execution
+*   **Objective**: Implement real-time expected value estimation in the fast execution path using microstructure metrics.
+*   **Deliverables**:
+    *   Implement high-frequency feature extraction (Order Flow Imbalance, micro-price, and queue sizes) in the fast-execution loop.
+    *   Develop a fast-path expected fill probability estimator ($\text{Prob}\{\text{fill}\}$) based on queue depth and flow imbalance.
+    *   Compute the net present value ($NPV[LO] = \text{Prob}\{\text{fill}\} \times (\text{Limit Price} - \text{Reservation Price})$) dynamically, cancelling/replacing resting quotes when the expected value drops below a positive threshold.
