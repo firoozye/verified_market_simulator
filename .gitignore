@@ -14,3 +14,4 @@ __pycache__
 *.cma
 *.cmxa
 simulator/proofs/size_augmented_queue.ml
+vms-core-subset/

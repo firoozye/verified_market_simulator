@@ -35,6 +35,7 @@ type params = {
   min_half_width_ticks : int;
   max_position : int;
   quote_size : int;
+  hazard_rate : float;
 }
 
 let default_params = {
@@ -47,6 +48,7 @@ let default_params = {
   min_half_width_ticks = 5;
   max_position = 1000;
   quote_size = 10;
+  hazard_rate = 10000.0;
 }
 
 let calculate_slow_signal params state ~mid_price ~interval_vol =
@@ -72,8 +74,11 @@ let calculate_slow_signal params state ~mid_price ~interval_vol =
   let new_pvar = pvar_fact *. state.pvar +. (1.0 -. pvar_fact) *. (dlog ** 2.0) in
   let vol = sqrt (max new_pvar 1e-8) in
 
-  (* 4. Quote Spreads log-width *)
-  let half_width_log = max (float_of_int params.min_half_width_ticks /. mid_price) (params.half_width_multiplier *. vol) in
+  (* 4. Quote Spreads log-width scaling with rolling variance and hazard rate *)
+  let gamma = params.risk_aversion in
+  let kappa = params.hazard_rate in
+  let as_width = 0.5 *. (gamma *. new_pvar +. (2.0 /. gamma) *. log (1.0 +. (gamma /. kappa))) in
+  let half_width_log = max (float_of_int params.min_half_width_ticks /. mid_price) (params.half_width_multiplier *. (vol +. as_width)) in
 
   let next_state = {
     svol = new_svol;
@@ -203,17 +208,23 @@ let calculate_fast_quotes params state book corr ~position ~time_ns =
       (next_state, concrete_actions)
     end else begin
       (* Normal Quoting Mode *)
-      let penalty =
+      let raw_penalty =
         if params.max_position <= 0 then
           float_of_int position *. params.risk_aversion *. corr.Corridor_protocol.variance
         else
           let base_slope = params.risk_aversion *. corr.Corridor_protocol.variance in
-          let q_threshold = float_of_int params.max_position *. 0.7 in
-          let q_max = float_of_int params.max_position in
+          (* Scale inventory threshold by hazard rate *)
+          let liquidity_factor = 0.5 +. (0.5 *. log (1.0 +. params.hazard_rate)) in
+          let q_threshold = float_of_int params.max_position *. 0.7 *. liquidity_factor in
+          let q_max = float_of_int params.max_position *. liquidity_factor in
           let penalty_max = base_slope *. q_threshold *. 3.0 in
           let spline_p = { Mm_utils.SplineBound.q_threshold; q_max; penalty_max; base_slope } in
           Mm_utils.SplineBound.calculate_penalty spline_p (float_of_int position)
       in
+      (* Cap the price offset at 40% of the half width to ensure the opposite side quote remains active and close to inside book *)
+      let max_offset = 0.40 *. corr.Corridor_protocol.half_width_log in
+      let penalty = max (-. max_offset) (min max_offset raw_penalty) in
+
       let r_log = corr.Corridor_protocol.log_w -. penalty in
       let res_price = exp r_log in
 
@@ -230,15 +241,29 @@ let calculate_fast_quotes params state book corr ~position ~time_ns =
         if side = Sell then Some { Mm_utils.id; price = p; size = sz } else None
       ) state.active_orders in
 
+      (* Size-based inventory skewing for true two-sided MM *)
+      let pos_ratio = float_of_int position /. float_of_int params.max_position in
+      let pos_ratio = max (-1.0) (min 1.0 pos_ratio) in
+
+      let bid_size =
+        let factor = 1.0 -. pos_ratio in
+        int_of_float (float_of_int params.quote_size *. factor)
+      in
+
+      let ask_size =
+        let factor = 1.0 +. pos_ratio in
+        int_of_float (float_of_int params.quote_size *. factor)
+      in
+
       let desired_bids =
-        if position + params.quote_size <= params.max_position then
-          [{ Mm_utils.price = bid_price; size = params.quote_size }]
+        if bid_size > 0 && position + bid_size <= params.max_position then
+          [{ Mm_utils.price = bid_price; size = bid_size }]
         else []
       in
 
       let desired_asks =
-        if position - params.quote_size >= -params.max_position then
-          [{ Mm_utils.price = ask_price; size = params.quote_size }]
+        if ask_size > 0 && position - ask_size >= -params.max_position then
+          [{ Mm_utils.price = ask_price; size = ask_size }]
         else []
       in
 

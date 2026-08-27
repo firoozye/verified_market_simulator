@@ -23,6 +23,7 @@ type params = {
   min_half_width_ticks : int;
   max_position : int;
   quote_size : int;
+  hazard_rate : float;
 }
 
 val default_params : params
