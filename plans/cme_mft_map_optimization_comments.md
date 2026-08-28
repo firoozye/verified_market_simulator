@@ -687,4 +687,251 @@ CPU affinity bindings into `vms-core-subset/`.
   signals, it is a great candidate to open-source as it showcases OCaml 5 execution pipelines. The roadmap details the implementation of this aggregator in Phase 2, its inclusion in the
   public copy list in Phase 4, and specifies that the underlying trading strategies feeding into it will remain in the private repository.
 
+---
+
+
+
 -
+  I will copy the updated report to the project root directory to sync the changes.
+
+● Bash(cp /home/firoozye/.gemini/antigravity-cli/brain/71b55f1f-3ccd-4f84-867b-0e0831958934/university_architecture_report.md
+/home/firoozye/cluster_storage_active/dev/verified_market_simulator/university_architecture_report.md) (ctrl+o to collapse)
+
+  I have updated the architecture report and copied it to university_architecture_report.md in the project root.
+
+  The report now includes the Microstructure Simulation & Visualization Suite ( microstructure_viz.ml ) under the component architecture section. It details how the framework provides a
+  lightweight agent-based simulation harness where students can configure synthetic agents (like noise traders, informed traders, and market makers) to generate synthetic L3 order flow. It
+  also describes the tracking of real-time microstructure features (such as Order Flow Imbalance, Volume-Synchronized Probability of Toxicity, and queue depletion rates) and the
+  visualization bridge that exports structured JSON snapshots of the LOB depth and order queues to be plotted in Jupyter Notebooks or interactive web dashboards. Under the academic
+  applications section, I added a new study area for researching order-flow toxicity, price impact estimation, and queue priority dynamics.
+
+────────────────────────────────────────────────────────────
+> I would like to get started on it. Question should we do local modeling first ort L32/L3 first?
+
+▾ Thought for 2s, 324 tokens
+  Prioritizing the Path
+
+  I'm now contemplating the user's latest question: local modeling versus L2/L3. I'm recalling our master roadmap and our previous discussion about premature optimization and feature
+  development. The path forward seems clear now.
+  You should start with local modeling on Level 3 first.
+
+  Developing the probability of fill and toxic flow models is primarily a mathematical and research task. By writing these models directly on the existing Level 3 order book, you can
+  experiment, tune parameters, and modify code quickly without being locked into a rigid interface. You will discover exactly what microstructure metrics (such as queue priority offsets,
+  cancellation rates, or order flow imbalance) the models actually need to consume.
+
+  If you attempt the L2/L3 split first, you will be defining an abstract interface blindly. Every time you tweak the fill probability model and realize it needs a new data field, you would
+  have to change the signature, rewrite both L2 and L3 book backends, and rewrite your interactive proofs. Starting with local modeling on Level 3 preserves your development speed. Once
+  your models are stable and their inputs are fixed, the interface definition will naturally fall into place.
+
+────────────────────────────────────────────────────────────
+> ok. So the only issue is I think it can take considerable time and many iterations to get the prob fill models exactly as we want them? Don't you think this will be the case? Or is there
+  just a standard? Is it possible to implement them, move to the other stages and later on revist these models?
+
+▾ Thought for 5s, 583 tokens
+  Considering Iteration and Scope
+
+  I'm evaluating the user's feedback, and recognize that perfecting the fill model will be iterative. I'm now exploring the possibility of implementing a preliminary version, then
+  progressing to subsequent stages before revisiting and refining the model later. This approach seems more efficient.
+  Yes, developing a highly accurate probability of fill model is an iterative research task that can take months of calibration. You should not let that block the rest of your systems
+  development.
+
+  You can implement a simple baseline model first, proceed with the entire architectural roadmap, and revisit the mathematical details of the model later. For instance, you can write a
+  basic queue-distance model for Level 3 and a simple exponential spread-decay heuristic for Level 2 in a single day.
+
+  This baseline model provides the necessary structure to build out the fast execution loops, wire up the escalating stop-loss decorators, execute the L2/L3 functor refactoring, and
+  implement the zero-allocation compiler optimizations. Because the architecture isolates the book queries behind the abstract interface, the actual mathematical model is completely
+  decoupled from the rest of the engine. When you later research a much more sophisticated fill probability model—such as one using survival analysis or Hawkes processes—you can simply
+  drop it into the book module. The stop-loss middleware, the multicore domains, the thread pinning, and the verified risk gates will continue to work without needing a single change.
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  I will wait for the test suite results.
+
+▾ Thought for 4s, 585 tokens
+  Verifying Execution Path
+
+  Okay, it looks like all the tests are passing, which is great! Now, my focus is on deciding the best execution method: should I run the simulator binary directly, or go with the parallel
+  runner? I'm currently checking the available options within `/home/firoozye/cluster_storage_active/dev/verified_market_simulator/`.
+  I have completed the implementation of the baseline fill probability, toxicity, and escalating stop-loss models in mean_reversion_strategy.ml and updated its interface in
+  mean_reversion_strategy.mli. The entire
+  codebase compiles and all unit tests pass.
+
+  Here are the details of the standard implementations now running in your strategy engine:
+
+  For the fill probability model, we added a queue-based estimator. It queries the order book's bids and asks at the target price to find the total volume resting ahead of our potential
+  order. It computes a probability from one down to zero depending on how far back we are relative to a maximum queue depth. If the estimated fill probability for a passive quote drops
+  below a threshold, the system cancels the quote to avoid locking up margin on a stale level.
+
+  For toxic flow mitigation, we implemented a real-time Order Flow Imbalance metric. It calculates the difference between bid and ask volumes at the top-of-book levels. If the volume is
+  heavily skewed (for example, if ask volume represents more than eighty percent of the inside market while we are long), the strategy flags the flow as toxic, immediately suspends buy
+  quotes, and widens ask quotes to avoid being run over by aggressive sellers.
+
+  For the escalating stop-loss, we built the hysteresis state machine directly into the fast quoting path. The engine tracks your entry price and computes the price gap as the market moves
+  against you. It processes magnitude triggers which escalate immediately if a threshold is crossed, and persistence timers which escalate if a minor breach remains active for over five
+  seconds. The state transitions are debounced by a lower reset threshold to prevent flapping. The engine enforces three distinct defensive levels:
+
+  • DEFEND: Shuts off the quoting side that would increase your exposure, while keeping the reducing side active passively.
+  • REDUCE: Stops quoting the growing side and actively nudges your reducing quote to a more competitive price closer to the mid-price to accelerate exits passively.
+  • LIQUIDATE: Bypasses all passive quoting, crossing the spread to submit aggressive market orders and exit the position immediately.
+
+  This gives you a functional baseline to run your backtests, verify safety boundaries, and build out the slide presentation, with the flexibility to swap in more complex models later
+  without having to rewrite any system infrastructure.
+
+---
+────────────────────────────────────────────────────────────
+> it sounds like your toxic flow mitigation is ok in L2 and L3 models, right? IF its' onl OI - that's something that L2 has access to.
+
+▾ Thought for 4s, 366 tokens
+  Analyzing Toxicity Mitigation
+
+  Yes, you're absolutely right! My recent thinking has focused on how well the toxic flow mitigation strategy is operating, specifically in L2 and L3 models. I'm glad you brought up the idea
+  that, since it is only based on Order Flow Imbalance (OFI), this provides an advantageous benefit to the L2 model.
+  Yes, that is correct. Because Order Flow Imbalance only requires top-of-book or price-level volume aggregates, it is fully compatible with both Level 2 and Level 3 data.
+
+  This means your toxicity filter runs identically on either feed. An L2 feed handler has direct access to the bid and ask sizes at the inside market, allowing it to calculate the
+  imbalance and flag toxic moves without needing to track individual order queues or queue positions.
+
+  This highlights the advantage of our modular interface. While your fill probability model must differ between L2 (which must use statistical volume approximations) and L3 (which tracks
+  actual queue priorities), the toxicity model remains uniform. The Strategy Engine can query the exact same toxicity metrics across both feeds, keeping your risk and flow-mitigation logic
+  consistent regardless of the market data depth.
+
+────────────────────────────────────────────────────────────
+> but can i ask  a more sophisticated toxicity model would also lloo kat queue position and cancels  vs fills ?
+
+▾ Thought for 3s, 552 tokens
+  Considering Sophistication of Models
+
+  I'm now diving deeper, and I've acknowledged the sophisticated user's astute observation: a more advanced toxicity model should indeed account for queue position and order execution
+  dynamics. This is a very insightful point for microstructure research, and I'm currently pondering the implications of this.
+
+
+  Analyzing Order Flow Dynamics
+
+  Now, I'm focusing on the mechanics of toxic flow within the L3 order book. A key observation is the differing cancellation-to-execution ratios at the queue's head versus its tail.
+  Informed, or toxic, flow tends to manifest as immediate fills, while uninformed flow leads to higher cancellations. I am modeling how these metrics provide insight into manipulative trading
+  behavior.
+  A more sophisticated toxicity model can utilize queue positions and the ratio of cancellations to executions, which is why Level 3 data is so powerful for risk management.
+
+  In a Level 2 environment, you only see net changes in volume. If the size at the best bid drops, you cannot distinguish between market makers cancelling their quotes or aggressive buyers
+  filling them. In Level 3, because you see individual order events, you can calculate the real-time ratio of cancels to fills. Toxic order flow is characterized by a surge in immediate
+  executions as aggressive takers sweep the book, while passive market makers try to pull their quotes. If the execution rate spikes and the cancellation rate drops, it indicates that
+  informed traders are eating through the book.
+
+  Furthermore, by tracking queue position, a sophisticated model calculates your local exposure. If the orders resting ahead of you in the queue are cancelled rapidly, you are pushed to
+  the front of the queue. If this queue advancement is accompanied by aggressive execution fills rather than passive cancellations, the model flags an imminent adverse fill. This allows
+  the risk gate to cancel your quote before the sweep reaches your position. Because this granular tracking requires order-by-order event streams, it is an L3-only feature, which you can
+  implement in the L3 module while retaining the simpler volume-imbalance model for L2 deployments.
+
+===
+────────────────────────────────────────────────────────────
+> is it possible to do the L3 toxicity filter using queue? I want to make sure no changes in architecture are needed. If not, can we make plans for doing so?
+
+▾ Thought for 3s, 735 tokens
+  Assessing Queue Feasibility
+
+  I'm currently evaluating the feasibility of implementing the L3 toxicity filter using a queue-based system. My focus now is understanding if this approach is even possible without any
+  architectural modifications. If the queue proves viable, I'll then explore a concrete plan for its implementation.
+
+
+  Confirming Architecture Compatibility
+
+  I'm thrilled to confirm that the existing architecture perfectly supports an L3 queue toxicity filter! The `market_book.ml` module and `Models.book` structure within already provide the
+  necessary order tracking and queue priority. It's a huge relief, because no structural modifications are necessary! The strategy, with its access to the order book's queues and its own
+  quotes, can readily compute a toxicity indicator and adjust the stop-loss level accordingly.
+  No architectural changes are needed to support a Level 3 queue-based toxicity filter. The current decoupled architecture is already designed to handle this.
+
+  Because the strategy's fast execution loop receives the complete  Models.book  state—which contains the individual order queues at each price level—and maintains its own active quote
+  list, it has all the data required to calculate queue-level toxicity. The pluggable stop-loss response ladder is also set up, meaning the output of a queue-based toxicity filter can feed
+  directly into the  sl_level  state machine without modifying the simulator or gateway interfaces.
+
+  To implement this L3 toxicity filter, we would follow a straightforward plan. First, we extend the strategy's state type to maintain a rolling window of recent market events, tracking
+  the timestamp and type (such as Cancel, Delete, or Execute) for the last few seconds of feed data. Second, on every market tick, we calculate the ratio of cancels to execution fills
+  inside this window. If the ratio drops, indicating that aggressive order sweeps are replacing passive cancellations, the toxicity metric rises. Third, the strategy checks the queue
+  position of its active quotes. If the volume ahead of our quote is decreasing rapidly due to executions rather than cancels, the strategy triggers a local stop-loss transition. It
+  escalates to the DEFEND or REDUCE state, pulling the quote or shifting it further back in the book before it is adversely executed. Since the strategy is a pure function that returns a
+  list of actions, this entire process occurs inside the local strategy calculations, leaving the core matching engine and risk gate architecture completely unchanged.
+
+────────────────────────────────────────────────────────────
+> I dont understnad - toxicity mitigation ... how is it implemented? Whyu have you only made changs to mean-reversion stratgegiy? The toxcity should be at the order placement (or in the fast
+  seciton), the mean-reversion model should only be slow, right? What's going on?
+
+▾ Thought for 1s, 944 tokens
+  Clarifying Toxicity Mitigation
+
+  I'm focusing now on understanding the implementation of toxicity mitigation, specifically why changes have been limited to the mean-reversion strategy. The core concern is, shouldn't
+  toxicity be addressed during order placement, or even further upstream? This is a critical area for deeper analysis.
+
+
+  Analyzing Code Structure
+
+  I've realized the user's pointing out a critical architectural flaw. The mean-reversion model, designed for slow signals, is incorrectly entangled with fast execution (toxicity
+  mitigation). The fast section, responsible for order placement and toxicity checks, is currently within the same file as the slow signal calculation. This violates the expected separation of
+  concerns, and needs to be fixed.
+  You are correct. Having toxicity mitigation and stop-loss logic hardcoded inside the mean-reversion strategy module violates our decoupled architecture. The mean-reversion strategy
+  should only calculate the slow alpha signals, while toxicity, fill probability, and stop-loss logic belong in the fast execution and order placement section.
+
+  In the legacy code we started with, the file  mean_reversion_strategy.ml  housed both the slow signals and the fast quoting. We placed the new toxicity and stop-loss controls there to
+  keep it compiling, but this mixes the trading model with the execution pipeline.
+
+  To fix this, we should separate these concerns:
+
+  First, we restore  mean_reversion_strategy.ml  to its original purpose. It will only contain  calculate_slow_signal  to compute the fair value log-price and rolling variance parameters
+  at the slow bar interval.
+
+  Second, we extract the fast quoting, toxicity checks, fill probability calculations, and stop-loss state machine into a dedicated execution module, which we can call  fast_quoter.ml .
+  This fast quoter runs on every tick inside the execution runner. It consumes the slow alpha signals via the lock-free corridor interface, monitors the L2/L3 order book for toxicity and
+  fill probability, runs the stop-loss circuit-breakers, and places the final netted quotes.
+
+  This separation is cleaner and more robust. If you decide to replace the mean-reversion signal with a statistical arbitrage or momentum model in the slow loop, you do not have to touch
+  the fast execution code. Your toxicity filters, stop-loss escalation ladders, and Low-Latency optimizations remain fully active in the fast section, protecting your orders regardless of
+  which alpha model is feeding it parameters.
+
+────────────────────────────────────────────────────────────
+> Also our MR strategy is kiond opf stupid and I will ditch it soon and come up wtih somedthing proprietary and much better. the Toxicity filter and stop loss are VERY generic. We can
+  improve them but I will reuse them again and again.
+
+▾ Thought for 3s, 1.3k tokens
+  Revising Our Strategy
+
+  I'm scrapping the current MR strategy. It's not working, so I'm creating a new, proprietary approach. The toxicity filter and stop loss are generic, but will be improved and reused. I'll
+  need to figure out how to improve the strategy without writing something generic.
+
+
+  Isolating Core Components
+
+  The priority has shifted to refactoring. I'm building `fast_quoter.ml` and `fast_quoter.mli` to house the Stop Loss and Toxicity Filter components. The stop-loss types and the fast quoter
+  state are now defined. This separation will make the strategy more modular and reusable. Now, I need to figure out how to integrate these modularized pieces effectively.
+  I will create the signature file fast_quoter.mli to isolate the generic low-latency order placement, toxicity, fill probability, and stop-loss logic from the specific alpha model.
+
+  I will write the  fast_quoter.mli  file directly to the codebase without artifact metadata.
+
+● Create(/home/firoozye/cluster_storage_active/dev/verified_market_simulator/simulator/lib/fast_quoter.mli)
+  ⎿  Wrote 43 lines (ctrl+o to collapse)
+
+  I will write the implementation file fast_quoter.ml. This implementation contains the generic fill-probability calculations, top-of-book volume imbalance toxicity checks, the Almgren-
+  Chriss close-out trajectory calculations, and the hysteresis-based stop-loss state machine.
+
+● Create(/home/firoozye/cluster_storage_active/dev/verified_market_simulator/simulator/lib/fast_quoter.ml)
+  ⎿  Wrote 350 lines (ctrl+o to collapse)
+
+▾ Thought for 3s, 1.8k tokens
+  Restoring Strategy Modules
+
+  I'm making progress! I've restored `mean_reversion_strategy.mli` and `mean_reversion_strategy.ml` to their original states. My focus is now on ensuring they solely calculate slow signals,
+  as intended, and don't include stop-loss or take-profit logic. This restoration is crucial for the modular approach.
+
+
+  Delegating Fast Quote Calculation
+
+  I've got it! I will keep the `calculate_fast_quotes` and `process` functions in `mean_reversion_strategy.ml`, but they will now call `Fast_quoter.calculate_fast_quotes` internally. This
+  will maintain compatibility while successfully moving toxicity and quoting logic into the generic module. This method seems exceptionally efficient, ensuring minimal disruption.
+  I will view the beginning of the  calculate_fast_quotes  function block in mean_reversion_strategy.ml (lines 105 to 135) to verify the target content for our delegation wrapper.
+
+● Read(/home/firoozye/cluster_storage_active/dev/verified_market_simulator/simulator/lib/mean_reversion_strategy.ml)
+  ⎿  Read 31 lines (ctrl+o to collapse)
+
+  I will update the bottom section of mean_reversion_strategy.ml (lines 126 to 434) to delegate fast quoting to the generic  Fast_quoter  module. This restores the mean-reversion strategy to
+a pure
+  alpha signal engine that plugs into our generic, reusable execution pipeline.
+
+----

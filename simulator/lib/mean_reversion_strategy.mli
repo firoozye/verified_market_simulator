@@ -1,3 +1,5 @@
+type stop_loss_level = Normal | Defend | Reduce | Liquidate
+
 type state = {
   svol : float;
   lvol : float;
@@ -9,6 +11,10 @@ type state = {
   close_out_start_pos : int option;
   close_out_trajectory : int list option;
   close_out_start_time : int option;
+  (* Stop-Loss state *)
+  sl_level : stop_loss_level;
+  sl_ref_price : int option;
+  sl_breach_start_time : int option;
 }
 
 val default_state : state
@@ -24,6 +30,12 @@ type params = {
   max_position : int;
   quote_size : int;
   hazard_rate : float;
+  (* Stop-Loss thresholds *)
+  sl_defend_threshold : int;
+  sl_reduce_threshold : int;
+  sl_liquidate_threshold : int;
+  sl_reset_threshold : int;
+  sl_persistence_duration_ns : int;
 }
 
 val default_params : params
