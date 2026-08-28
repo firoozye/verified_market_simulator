@@ -60,6 +60,36 @@
   \end{block}
 \end{frame}
 
+\begin{frame}{Formal Verification in Practice}
+  \begin{block}{Where Verification is Mandatory}
+    Formal verification is used in systems where a single error results in catastrophic hardware failure, loss of life, or massive financial ruin.
+  \end{block}
+
+  \begin{block}{Industry Adherence}
+    \begin{itemize}
+      \item \textbf{Silicon Design}: Chip manufacturers (Intel, ARM, NVIDIA) verify arithmetic logic units and cache coherence protocols to prevent hardware bugs.
+      \item \textbf{Mission-Critical Software}: Avionics flight control (Airbus fly-by-wire), aerospace guidance (NASA rover controllers), and autonomous vehicle systems.
+      \item \textbf{Cryptography}: Proven implementations (like Firefox's EverCrypt/HACL* library and AWS s2n-tls) ensure zero-buffer-overflows and mathematically secure communication channels.
+      \item \textbf{Operating Systems}: The seL4 microkernel is formally proved to have zero security exploits or memory-safety bugs, serving in defense and drone control.
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+\begin{frame}{The Mathematical Context: Rocq vs. Lean}
+  \begin{block}{Formalizing Pure Mathematics}
+    Formal proof assistants are not limited to software; they are actively transforming pure mathematics by converting logical proofs into type-checked code.
+  \end{block}
+
+  \begin{block}{Rocq (Coq) vs. Lean}
+    \begin{itemize}
+      \item \textbf{The Curry-Howard Isomorphism}: Connects logical proofs directly to computer programs. Verifying a proof is equivalent to typechecking a program.
+      \item \textbf{Rocq (Coq) Milestones}: Historically verified complex mathematical milestones, including the \textbf{Four Color Theorem} and the \textbf{Feit-Thompson Theorem}.
+      \item \textbf{The Lean Revolution}: Lean (developed by Microsoft Research) has become the language of choice among prominent mathematicians like Terence Tao to formalize modern mathematical proofs.
+      \item \textbf{AI and Autoprovers}: Lean serves as a target language for AI-driven proof synthesis, providing an automated compiler to mathematically verify machine-generated proofs.
+    \end{itemize}
+  \end{block}
+\end{frame}
+
 \begin{frame}{Execution Integrity vs. The Risk of Ruin}
   \begin{block}{Why Verified Code?}
     Algorithmic trading systems operate in high-velocity environments where execution errors lead directly to financial loss.
@@ -265,6 +295,23 @@ let update_corridor new_corridor = Atomic.set shared_corridor new_corridor
       \item \textbf{Lock-Free Atomic Corridor}: The complete, compiled OCaml module managing multicore thread updates.
       \item \textbf{Rocq Risk Gate Proof}: The Coq specification and induction proof verifying that position limits are preserved.
       \item \textbf{Exclusions}: The proprietary alpha signals, historical book loaders, and automated trading runners remain closed-source.
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+\begin{frame}{Learning Resources for Formal Verification}
+  \begin{block}{Educational Foundations}
+    \begin{itemize}
+      \item \textbf{Software Foundations (CIS UPenn/Cornell)}: The gold standard textbook series utilizing Coq/Rocq to teach formal methods and type theory (\href{https://softwarefoundations.cis.upenn.edu/}{softwarefoundations.cis.upenn.edu}).
+      \item \textbf{Certified Programming with Dependent Types}: A comprehensive resource for writing verified software in Coq.
+    \end{itemize}
+  \end{block}
+
+  \begin{block}{Code Translation and Toolchains}
+    \begin{itemize}
+      \item \textbf{Coq-of-OCaml}: Translates OCaml source code directly into Coq code for formal verification (\href{https://github.com/clarus/coq-of-ocaml}{github.com/clarus/coq-of-ocaml}).
+      \item \textbf{Coq-of-Rust}: Verified translation and logic frameworks linking Coq specification models to Rust code (\href{https://github.com/formal-land/coq-of-rust}{github.com/formal-land/coq-of-rust}).
+      \item \textbf{Fiat-to-C++ / Frama-C}: Frameworks mapping high-level Coq/Rocq specifications to verified C/C++ implementations (\href{https://github.com/mit-plv/fiat-crypto}{fiat-crypto} / \href{https://frama-c.com/}{frama-c.com}).
     \end{itemize}
   \end{block}
 \end{frame}
