@@ -28,6 +28,11 @@ type vwap_params = {
   volume_curve : float list;
 }
 
+type prop_params = {
+  max_pos : int;
+  urgency : float;
+}
+
 type execution_policy =
   | AvellanedaStoikov of av_params
   | CarteaJaimungal of cj_params
@@ -35,6 +40,7 @@ type execution_policy =
   | Twap of twap_params
   | Vwap of vwap_params
   | DirectLiquidation
+  | ProprietaryModel of prop_params
 
 type t = {
   log_w : float;
@@ -58,6 +64,7 @@ let pack t =
     | Twap p -> (3, p.target_qty, float_of_int p.steps)
     | Vwap p -> (4, p.target_qty, float_of_int p.steps)
     | DirectLiquidation -> (5, 0, 0.0)
+    | ProprietaryModel p -> (6, p.max_pos, p.urgency)
   in
   Bytes.set_int32_le buf 32 (Int32.of_int tag);
   Bytes.set_int32_le buf 36 (Int32.of_int p_int);
@@ -80,6 +87,7 @@ let unpack buf offset =
     | 3 -> Twap { target_qty = p_int; steps = int_of_float p_float; end_time_ns = 57_600_000_000_000 }
     | 4 -> Vwap { target_qty = p_int; steps = int_of_float p_float; end_time_ns = 57_600_000_000_000; volume_curve = [] }
     | 5 -> DirectLiquidation
+    | 6 -> ProprietaryModel { max_pos = p_int; urgency = p_float }
     | _ -> AvellanedaStoikov { max_pos = 1000; target_pos = 0 }
   in
   { log_w; half_width_log; variance; timestamp_ns; policy }

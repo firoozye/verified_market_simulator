@@ -8,6 +8,7 @@ class ExecutionPolicy(IntEnum):
     TWAP = 3
     VWAP = 4
     DIRECT_LIQUIDATION = 5
+    PROPRIETARY_MODEL = 6
 
 def pack_corridor(log_w: float, half_width_log: float, variance: float, timestamp_ns: int, policy: ExecutionPolicy, param_int: int, param_float: float) -> bytes:
     """

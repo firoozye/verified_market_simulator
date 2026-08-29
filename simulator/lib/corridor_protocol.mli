@@ -28,6 +28,11 @@ type vwap_params = {
   volume_curve : float list;
 }
 
+type prop_params = {
+  max_pos : int;
+  urgency : float;
+}
+
 type execution_policy =
   | AvellanedaStoikov of av_params
   | CarteaJaimungal of cj_params
@@ -35,6 +40,7 @@ type execution_policy =
   | Twap of twap_params
   | Vwap of vwap_params
   | DirectLiquidation
+  | ProprietaryModel of prop_params
 
 type t = {
   log_w : float;

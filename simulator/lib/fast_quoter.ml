@@ -158,6 +158,7 @@ module Make (Book : Order_book.S) = struct
             in
             (p.target_qty * 2, p.target_qty, false, true, p.end_time_ns, p.steps, calc)
         | Corridor_protocol.DirectLiquidation -> (params.max_position, 0, true, false, 0, 1, fun _ -> [])
+        | Corridor_protocol.ProprietaryModel p -> (p.max_pos, 0, false, false, 0, 1, fun _ -> [])
       in
       
       if use_slicing then begin
@@ -258,57 +259,73 @@ module Make (Book : Order_book.S) = struct
             let desired_bids = if position < 0 then [{ Mm_utils.price = cross_bid_price; size = abs position }] else [] in
             let desired_asks = if position > 0 then [{ Mm_utils.price = cross_ask_price; size = position }] else [] in
             (desired_bids, desired_asks)
-          else
-            let raw_penalty =
-              if policy_max_pos <= 0 then
-                float_of_int (position - policy_target_pos) *. params.risk_aversion *. corr.Corridor_protocol.variance
-              else
-                let base_slope = params.risk_aversion *. corr.Corridor_protocol.variance in
-                let liquidity_factor = 0.5 +. (0.5 *. log (1.0 +. params.hazard_rate)) in
-                let q_threshold = float_of_int policy_max_pos *. 0.7 *. liquidity_factor in
-                let q_max = float_of_int policy_max_pos *. liquidity_factor in
-                let penalty_max = base_slope *. q_threshold *. 3.0 in
-                let spline_p = { Mm_utils.SplineBound.q_threshold; q_max; penalty_max; base_slope } in
-                Mm_utils.SplineBound.calculate_penalty spline_p (float_of_int (position - policy_target_pos))
-            in
-            let max_offset = 0.40 *. corr.Corridor_protocol.half_width_log in
-            let penalty = max (-. max_offset) (min max_offset raw_penalty) in
-            let r_log = corr.Corridor_protocol.log_w -. penalty in
-            let res_price = exp r_log in
-            
-            let bid_price = int_of_float (floor (res_price *. exp (-. corr.Corridor_protocol.half_width_log) +. 0.5)) in
-            let ask_price = int_of_float (floor (res_price *. exp corr.Corridor_protocol.half_width_log +. 0.5)) in
-            let bid_price = min bid_price best_bid in
-            let ask_price = max ask_price best_ask in
-            
-            let pos_ratio = float_of_int (position - policy_target_pos) /. float_of_int policy_max_pos in
-            let pos_ratio = max (-1.0) (min 1.0 pos_ratio) in
-            let bid_size = int_of_float (float_of_int params.quote_size *. (1.0 -. pos_ratio)) in
-            let ask_size = int_of_float (float_of_int params.quote_size *. (1.0 +. pos_ratio)) in
-            
-            (* Apply Stop-Loss level modifications and Toxicity filtering *)
-            let desired_bids =
-              if (final_level = Defend || final_level = Reduce || is_toxic_bid) && position > 0 then []
-              else if final_level = Reduce && position < 0 then
-                let competitive_bid = min best_ask (bid_price + 1000) in
-                [{ Mm_utils.price = competitive_bid; size = bid_size }]
-              else if bid_size > 0 && position + bid_size <= policy_max_pos then
-                let fill_p = Book.estimate_fill_probability book ~price:bid_price ~size:bid_size Buy in
-                if fill_p >= 0.1 then [{ Mm_utils.price = bid_price; size = bid_size }] else []
-              else []
-            in
-            
-            let desired_asks =
-              if (final_level = Defend || final_level = Reduce || is_toxic_ask) && position < 0 then []
-              else if final_level = Reduce && position > 0 then
-                let competitive_ask = max best_bid (ask_price - 1000) in
-                [{ Mm_utils.price = competitive_ask; size = ask_size }]
-              else if ask_size > 0 && position - ask_size >= -policy_max_pos then
-                let fill_p = Book.estimate_fill_probability book ~price:ask_price ~size:ask_size Sell in
-                if fill_p >= 0.1 then [{ Mm_utils.price = ask_price; size = ask_size }] else []
-              else []
-            in
-            (desired_bids, desired_asks)
+          else match corr.Corridor_protocol.policy with
+          | Corridor_protocol.ProprietaryModel p ->
+              let bid_price = best_bid in
+              let ask_price = best_ask in
+              let bid_size = int_of_float (float_of_int params.quote_size *. p.urgency) in
+              let ask_size = int_of_float (float_of_int params.quote_size *. p.urgency) in
+              let desired_bids =
+                if (final_level = Defend || final_level = Reduce || is_toxic_bid) && position > 0 then []
+                else if bid_size > 0 && position + bid_size <= p.max_pos then [{ Mm_utils.price = bid_price; size = bid_size }]
+                else []
+              in
+              let desired_asks =
+                if (final_level = Defend || final_level = Reduce || is_toxic_ask) && position < 0 then []
+                else if ask_size > 0 && position - ask_size >= -p.max_pos then [{ Mm_utils.price = ask_price; size = ask_size }]
+                else []
+              in
+              (desired_bids, desired_asks)
+          | _ ->
+              let raw_penalty =
+                if policy_max_pos <= 0 then
+                  float_of_int (position - policy_target_pos) *. params.risk_aversion *. corr.Corridor_protocol.variance
+                else
+                  let base_slope = params.risk_aversion *. corr.Corridor_protocol.variance in
+                  let liquidity_factor = 0.5 +. (0.5 *. log (1.0 +. params.hazard_rate)) in
+                  let q_threshold = float_of_int policy_max_pos *. 0.7 *. liquidity_factor in
+                  let q_max = float_of_int policy_max_pos *. liquidity_factor in
+                  let penalty_max = base_slope *. q_threshold *. 3.0 in
+                  let spline_p = { Mm_utils.SplineBound.q_threshold; q_max; penalty_max; base_slope } in
+                  Mm_utils.SplineBound.calculate_penalty spline_p (float_of_int (position - policy_target_pos))
+              in
+              let max_offset = 0.40 *. corr.Corridor_protocol.half_width_log in
+              let penalty = max (-. max_offset) (min max_offset raw_penalty) in
+              let r_log = corr.Corridor_protocol.log_w -. penalty in
+              let res_price = exp r_log in
+              
+              let bid_price = int_of_float (floor (res_price *. exp (-. corr.Corridor_protocol.half_width_log) +. 0.5)) in
+              let ask_price = int_of_float (floor (res_price *. exp corr.Corridor_protocol.half_width_log +. 0.5)) in
+              let bid_price = min bid_price best_bid in
+              let ask_price = max ask_price best_ask in
+              
+              let pos_ratio = float_of_int (position - policy_target_pos) /. float_of_int policy_max_pos in
+              let pos_ratio = max (-1.0) (min 1.0 pos_ratio) in
+              let bid_size = int_of_float (float_of_int params.quote_size *. (1.0 -. pos_ratio)) in
+              let ask_size = int_of_float (float_of_int params.quote_size *. (1.0 +. pos_ratio)) in
+              
+              let desired_bids =
+                if (final_level = Defend || final_level = Reduce || is_toxic_bid) && position > 0 then []
+                else if final_level = Reduce && position < 0 then
+                  let competitive_bid = min best_ask (bid_price + 1000) in
+                  [{ Mm_utils.price = competitive_bid; size = bid_size }]
+                else if bid_size > 0 && position + bid_size <= policy_max_pos then
+                  let fill_p = Book.estimate_fill_probability book ~price:bid_price ~size:bid_size Buy in
+                  if fill_p >= 0.1 then [{ Mm_utils.price = bid_price; size = bid_size }] else []
+                else []
+              in
+              
+              let desired_asks =
+                if (final_level = Defend || final_level = Reduce || is_toxic_ask) && position < 0 then []
+                else if final_level = Reduce && position > 0 then
+                  let competitive_ask = max best_bid (ask_price - 1000) in
+                  [{ Mm_utils.price = competitive_ask; size = ask_size }]
+                else if ask_size > 0 && position - ask_size >= -policy_max_pos then
+                  let fill_p = Book.estimate_fill_probability book ~price:ask_price ~size:ask_size Sell in
+                  if fill_p >= 0.1 then [{ Mm_utils.price = ask_price; size = ask_size }] else []
+                else []
+              in
+              (desired_bids, desired_asks)
         in
         
         let active_bids = List.filter_map (fun (id, side, p, sz) ->
