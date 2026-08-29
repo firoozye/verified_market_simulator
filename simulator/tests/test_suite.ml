@@ -203,6 +203,29 @@ let test_trader () =
   assert (List.exists (fun (_, _, p, sz) -> p = 102 && sz = 3) active_sells);
   Printf.printf "test_trader passed!\n"
 
+let test_portfolio_coordinator () =
+  let module StringMap = Map.Make(String) in
+  let module RiskTest = Simulator_lib.Portfolio_coordinator.Make(Simulator_lib.Order_book.L3Book) in
+  let open RiskTest in
+  let s = default_state in
+  let p = {
+    decay = 0.5;
+    systemic_threshold = 0.05;
+    residual_threshold = 0.02;
+  } in
+  let prices1 = StringMap.empty |> StringMap.add "AAPL" 100 |> StringMap.add "MSFT" 200 in
+  let pos1 = StringMap.empty |> StringMap.add "AAPL" 10 |> StringMap.add "MSFT" (-5) in
+  let s1 = calculate_risk p s ~prices:prices1 ~positions:pos1 in
+  let prices2 = StringMap.empty |> StringMap.add "AAPL" 105 |> StringMap.add "MSFT" 210 in
+  let s2 = calculate_risk p s1 ~prices:prices2 ~positions:pos1 in
+  let prices3 = StringMap.empty |> StringMap.add "AAPL" 110 |> StringMap.add "MSFT" 220 in
+  let s3 = calculate_risk p s2 ~prices:prices3 ~positions:pos1 in
+  assert (StringMap.mem "AAPL" s3.means);
+  assert (StringMap.mem "MSFT" s3.means);
+  assert (StringMap.mem "AAPL" s3.directives);
+  assert (StringMap.mem "MSFT" s3.directives);
+  Printf.printf "test_portfolio_coordinator passed!\n"
+
 let () =
   Printf.printf "Running OCaml Backtesting Orchestrator Unit Tests...\n";
   test_stride_bounds ();
@@ -216,4 +239,5 @@ let () =
   test_almgren_chriss ();
   test_cartea_jaimungal ();
   test_trader ();
+  test_portfolio_coordinator ();
   Printf.printf "All OCaml Orchestrator Unit Tests PASSED!\n"
