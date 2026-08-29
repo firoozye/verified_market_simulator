@@ -74,6 +74,13 @@ let check_order_size position size params =
     size
   else
     0
+
+let rec process_orders position sizes params =
+  match sizes with
+  | [] -> position
+  | sz :: rest ->
+      let next_pos = position + check_order_size position sz params in
+      process_orders next_pos rest params
 \end{verbatim}
 
 \subsection{Code Mechanics}
@@ -81,7 +88,8 @@ let check_order_size position size params =
     \item \textbf{Parameters}: \texttt{position} represents current inventory (negative for short, positive for long). \texttt{size} represents proposed order size (negative to sell, positive to buy).
     \item \textbf{Evaluation}: The function checks if the resulting simulated position, \texttt{abs (position + size)}, remains within the absolute bounds of \texttt{params.max\_position}.
     \item \textbf{Mitigation}: If the limit is satisfied, the original size is returned. If it violates the boundary, the size is reduced to \texttt{0}, neutralizing the order.
-    \item \textbf{Verifiability}: Because this function is side-effect-free and deterministic, its behavior can be modeled mathematically.
+    \item \textbf{Recursive Sequences}: The \texttt{process_orders} function computes the cumulative position path resulting from a sequence of order sizes \texttt{sizes}, applying the risk firewall filter at each step to drop invalid order sizes while continuing to process later items in the list.
+    \item \textbf{Verifiability}: Because these functions are side-effect-free and deterministic, their behavior can be modeled mathematically.
 \end{itemize}
 
 \section{The Rocq Formal Specification}
@@ -140,6 +148,29 @@ Proof.
     rewrite Z.add_0_r.
     exact Hinv.
 Qed.
+
+Require Import List.
+Import ListNotations.
+
+Fixpoint process_orders (pos : Z) (sizes : list Z) (params : Params.t) : Z :=
+  match sizes with
+  | [] => pos
+  | sz :: rest =>
+      let next_pos := pos + (check_order_size pos sz params) in
+      process_orders next_pos rest params
+  end.
+
+Theorem process_orders_bounds_safe : forall (sizes : list Z) (pos : Z) (params : Params.t),
+  Z.abs pos <= Params.max_position params ->
+  Z.abs (process_orders pos sizes params) <= Params.max_position params.
+Proof.
+  induction sizes as [| sz rest IH].
+  - simpl. intros pos params Hinv. exact Hinv.
+  - simpl. intros pos params Hinv.
+    apply IH.
+    apply check_order_size_bounds_safe.
+    exact Hinv.
+Qed.
 \end{verbatim}
 
 \subsection{Tactic Breakdown}
@@ -149,6 +180,7 @@ Qed.
     \item \textbf{\texttt{destruct (Z.leb ...) eqn:Hleb.}}: Splits the proof into two cases based on whether the condition inside the risk gate evaluates to \texttt{true} or \texttt{false}.
     \item \textbf{\texttt{apply Z.leb\_le in Hleb. exact Hleb.}}: (Case 1) Translates the boolean truth of \texttt{Hleb} into the mathematical statement \texttt{Z.abs (pos + size) <= Params.max\_position params} and solves the branch.
     \item \textbf{\texttt{simpl. rewrite Z.add\_0\_r. exact Hinv.}}: (Case 2) Simplifies the rejected path to \texttt{pos + 0 = pos} and uses the invariant hypothesis (\texttt{Hinv}) to solve the branch.
+    \item \textbf{\texttt{induction sizes as [| sz rest IH].}}: Performs structural induction on the list of order sizes. This generates a base case (empty list \texttt{[]}) and an inductive step (cons list \texttt{sz :: rest} with inductive hypothesis \texttt{IH}), allowing Coq to guarantee safety over lists of arbitrary length.
 \end{enumerate}
 
 \section{Verification vs. Empirical Testing}
@@ -159,7 +191,11 @@ In your lecture, conclude by contrasting the formal proof with unit testing.
 let () =
   let params = { max_position = 100; quote_size = 10 } in
   assert_equal 10 (check_order_size 90 10 params) "Should allow size 10";
-  assert_equal 0 (check_order_size 95 10 params) "Should reject size 10"
+  assert_equal 0 (check_order_size 95 10 params) "Should reject size 10";
+  
+  let sizes = [10; 20; 30; 50; (-20)] in
+  let final_pos = process_orders 0 sizes params in
+  assert_equal 40 final_pos "process_orders failed"
 \end{verbatim}
 
 \subsection{Comparison Summary}
