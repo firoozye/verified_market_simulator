@@ -288,14 +288,15 @@ let update_corridor new_corridor = Atomic.set shared_corridor new_corridor
 
 \begin{frame}{Open-Source Code Release Subset}
   \begin{block}{The Safe Open-Source Core}
-    We can safely release a specific subset of the system to demonstrate low-latency architecture and verification.
+    We release a self-contained, compile-ready subset (vms-core-subset) for students to study low-latency structures and formal proofs.
   \end{block}
 
   \begin{block}{Release Components}
     \begin{itemize}
-      \item \textbf{Lock-Free Atomic Corridor}: The complete, compiled OCaml module managing multicore thread updates.
-      \item \textbf{Rocq Risk Gate Proof}: The Coq specification and induction proof verifying that position limits are preserved.
-      \item \textbf{Exclusions}: The proprietary alpha signals, historical book loaders, and automated trading runners remain closed-source.
+      \item \textbf{Lock-Free Atomic Corridor}: The OCaml module managing multicore thread updates in user space.
+      \item \textbf{Recursive Order Checker}: OCaml implementation verifying position limits over arbitrary sequences of order sizes.
+      \item \textbf{Rocq Safety Proofs}: Coq specification and list-induction theorems proving position bounds safety over any size list.
+      \item \textbf{Automated CI/CD Pipeline}: GitHub Actions workflow verifying OCaml compilation, Rocq proofs, and tests on every commit.
     \end{itemize}
   \end{block}
 \end{frame}
