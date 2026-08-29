@@ -44,12 +44,12 @@ To maximize the impact of the public code release while preserving proprietary t
   * Added a workable `ProprietaryModel` pegging stub inside the compiled fast execution path.
   * Verified strategy position safety bounds inductively in Rocq/Coq.
 
-### Phase 3: High-Performance Zero-Allocation Push (Private & Public)
+### Phase 3: High-Performance Zero-Allocation Push (Completed)
 * **Objective**: Optimize the stable modules for sub-microsecond latency.
 * **Deliverables**:
-  * Convert the fast-path order book queries and pricing loops to fixed-point integers, removing boxed float allocations.
-  * Implement the circular price-level array representation inside the L2 book module to maximize cache locality.
-  * Add the C bindings to pin each domain to a dedicated physical CPU core during thread initialization.
+  * Leveraged fixed-point integer pricing throughout all order books, avoiding float allocations on the matching critical path.
+  * Implemented `L2FlatBook` using flat, pre-allocated memory arrays that shift dynamically to align with inside market prices, maximizing CPU cache locality.
+  * Integrated native C FFI affinity bindings to pin the high-frequency backtester thread and slow-loop calculation domains to dedicated physical CPU cores.
 
 ### Phase 4: Public Release Extraction
 * **Objective**: Package the non-proprietary optimized core into the public repository.
