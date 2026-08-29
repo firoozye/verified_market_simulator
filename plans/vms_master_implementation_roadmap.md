@@ -32,15 +32,17 @@ To maximize the impact of the public code release while preserving proprietary t
   * Implemented polymorphic execution policies (`AvellanedaStoikov`, `CarteaJaimungal`, `AlmgrenChriss`, `Twap`, and `Vwap`) to allow the slow loop to dynamically dictate execution targets and methods via the shared Atomic Corridor.
   * Verified that the unified backtester compiles and all unit tests pass cleanly.
 
-### Phase 2: L2/L3 Feed Abstraction & Portfolio Coordination (Active)
+### Phase 2: L2/L3 Feed Abstraction & Portfolio Coordination (Completed)
 * **Objective**: Decouple the strategy engine from the feed level and implement cross-asset portfolio risk stop-losses.
 * **Deliverables**:
-  * Define the unified `Order_book.S` signature to expose the common query functions (including the abstract `estimate_fill_probability` and `toxicity_indicator` functions).
-  * Implement the `L2Book` aggregate backend, coding the L2 fill probability heuristic using order flow imbalance.
-  * Refactor `Mean_reversion_strategy` into a functor parameterized by `Order_book.S`.
-  * Implement the unified `Trader` aggregator to net strategy positions and merge quote ladders across all active models on a single ticker.
-  * Implement the slow-loop Portfolio Risk Coordinator. Every bar, it gathers positions via lock-free atomic references, updates its portfolio covariance matrix, and broadcasts systemic or residual correlation-break signals.
-  * Verify the abstract strategy position bounds in Rocq.
+  * Defined the unified `Order_book.S` signature to expose price, volume, and abstract toxicity/fill probability estimation functions across L2 and L3.
+  * Implemented `L2Book` aggregate depth backend reconstruction and `L3Book` queue tracking.
+  * Refactored the strategies and fast quoter to be functors parameterized by `Order_book.S`.
+  * Implemented the unified `Trader` aggregator to net strategy positions and perform wash netting across quote ladders on a single ticker.
+  * Implemented the slow-loop Portfolio Risk Coordinator using Exponentially Weighted Moving Covariance (EWMC) in O(1) space to broadcast systemic and residual risk directives.
+  * Created `corridor_protocol.py` Python Enum helper and binary struct packaging module.
+  * Added a workable `ProprietaryModel` pegging stub inside the compiled fast execution path.
+  * Verified strategy position safety bounds inductively in Rocq/Coq.
 
 ### Phase 3: High-Performance Zero-Allocation Push (Private & Public)
 * **Objective**: Optimize the stable modules for sub-microsecond latency.
