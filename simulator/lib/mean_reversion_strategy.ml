@@ -120,7 +120,7 @@ let calculate_slow_signal params state ~mid_price ~interval_vol =
     half_width_log;
     variance = new_pvar;
     timestamp_ns = 0L;
-    policy = Corridor_protocol.PassiveQuoting { max_pos = params.max_position; target_pos = 0 };
+    policy = Corridor_protocol.AvellanedaStoikov { max_pos = params.max_position; target_pos = 0 };
   } in
   (next_state, corr)
 
@@ -183,4 +183,20 @@ let process params state book ~position ~interval_vol ~time_ns =
   else
     let mid_price = (float_of_int best_bid +. float_of_int best_ask) /. 2.0 in
     let (next_state_slow, corr) = calculate_slow_signal params state ~mid_price ~interval_vol in
+    let close_out_start = 56_700_000_000_000 in
+    let market_close = 57_600_000_000_000 in
+    let policy =
+      if time_ns >= close_out_start then
+        Corridor_protocol.AlmgrenChriss {
+          target_qty = position;
+          end_time_ns = market_close;
+          risk_aversion = params.risk_aversion;
+        }
+      else
+        Corridor_protocol.AvellanedaStoikov {
+          max_pos = params.max_position;
+          target_pos = 0;
+        }
+    in
+    let corr = { corr with policy } in
     calculate_fast_quotes params next_state_slow book corr ~position ~time_ns

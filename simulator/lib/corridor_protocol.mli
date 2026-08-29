@@ -1,16 +1,39 @@
-type inventory_policy = {
+type av_params = {
   max_pos : int;
   target_pos : int;
 }
 
-type twap_policy = {
-  end_time_ns : int;
+type ac_params = {
   target_qty : int;
+  end_time_ns : int;
+  risk_aversion : float;
+}
+
+type cj_params = {
+  max_pos : int;
+  phi : float;
+  alpha : float;
+}
+
+type twap_params = {
+  target_qty : int;
+  end_time_ns : int;
+  steps : int;
+}
+
+type vwap_params = {
+  target_qty : int;
+  end_time_ns : int;
+  steps : int;
+  volume_curve : float list;
 }
 
 type execution_policy =
-  | PassiveQuoting of inventory_policy
-  | TwapSlicing of twap_policy
+  | AvellanedaStoikov of av_params
+  | CarteaJaimungal of cj_params
+  | AlmgrenChriss of ac_params
+  | Twap of twap_params
+  | Vwap of vwap_params
   | DirectLiquidation
 
 type t = {

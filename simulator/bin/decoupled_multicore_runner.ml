@@ -94,7 +94,7 @@ let run_backtest path latency_us csv_out_path_opt =
     half_width_log = 0.01;
     variance = 1e-5;
     timestamp_ns = 0L;
-    policy = Corridor_protocol.PassiveQuoting { max_pos = 1000; target_pos = 0 };
+    policy = Corridor_protocol.AvellanedaStoikov { max_pos = 1000; target_pos = 0 };
   } in
   
   let shared_corridor = Atomic.make initial_corridor in

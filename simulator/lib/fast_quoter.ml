@@ -137,31 +137,61 @@ let calculate_fast_quotes params state book corr ~position ~time_ns =
     let is_toxic_bid = imbalance < -0.8 in (* heavy ask volume *)
     let is_toxic_ask = imbalance > 0.8 in  (* heavy bid volume *)
     
-    let close_out_start = 56_700_000_000_000 in (* 15:45:00 *)
-    let market_close = 57_600_000_000_000 in    (* 16:00:00 *)
+    let (policy_max_pos, policy_target_pos, is_liquidating, use_slicing, slicing_end_time, slicing_steps, calc_trajectory) =
+      match corr.Corridor_protocol.policy with
+      | Corridor_protocol.AvellanedaStoikov p -> (p.max_pos, p.target_pos, false, false, 0, 1, fun _ -> [])
+      | Corridor_protocol.CarteaJaimungal p -> (p.max_pos, 0, false, false, 0, 1, fun _ -> [])
+      | Corridor_protocol.AlmgrenChriss p ->
+          let calc pos =
+            let traj_params = {
+              Exec_utils.AlmgrenChriss.total_volume = pos;
+              total_steps = 90;
+              risk_aversion = p.risk_aversion;
+              temp_impact = 1e-6;
+              perm_impact = 1e-7;
+              volatility = sqrt corr.Corridor_protocol.variance;
+            } in
+            Exec_utils.AlmgrenChriss.calculate_trajectory traj_params
+          in
+          (p.target_qty * 2, p.target_qty, false, true, p.end_time_ns, 90, calc)
+      | Corridor_protocol.Twap p ->
+          let calc pos =
+            let slices = Exec_utils.Slicing.twap ~total_volume:pos ~steps:p.steps in
+            let rec go current_pos = function
+              | [] -> [0]
+              | s :: ss -> let next_pos = current_pos - s in current_pos :: go next_pos ss
+            in
+            go pos slices
+          in
+          (p.target_qty * 2, p.target_qty, false, true, p.end_time_ns, p.steps, calc)
+      | Corridor_protocol.Vwap p ->
+          let calc pos =
+            let slices = Exec_utils.Slicing.vwap ~total_volume:pos ~steps:p.steps ~volume_curve:p.volume_curve in
+            let rec go current_pos = function
+              | [] -> [0]
+              | s :: ss -> let next_pos = current_pos - s in current_pos :: go next_pos ss
+            in
+            go pos slices
+          in
+          (p.target_qty * 2, p.target_qty, false, true, p.end_time_ns, p.steps, calc)
+      | Corridor_protocol.DirectLiquidation -> (params.max_position, 0, true, false, 0, 1, fun _ -> [])
+    in
     
-    let is_close_out = time_ns >= close_out_start in
-    
-    if is_close_out then begin
+    if use_slicing then begin
       (* 1. Initialize Close-Out Trajectory if not yet set *)
       let (start_pos, traj, start_time) =
         match state.close_out_start_pos, state.close_out_trajectory, state.close_out_start_time with
         | Some sp, Some tr, Some st -> (sp, tr, st)
         | _ ->
-            let traj_params = {
-              Exec_utils.AlmgrenChriss.total_volume = position;
-              total_steps = 90;
-              risk_aversion = params.risk_aversion;
-              temp_impact = 1e-6;
-              perm_impact = 1e-7;
-              volatility = sqrt corr.Corridor_protocol.variance;
-            } in
-            let tr = Exec_utils.AlmgrenChriss.calculate_trajectory traj_params in
+            let tr = calc_trajectory position in
             (position, tr, time_ns)
       in
       
       let elapsed_ns = time_ns - start_time in
-      let step_duration_ns = 10_000_000_000 in (* 10 seconds *)
+      let step_duration_ns =
+        if slicing_steps <= 1 then 10_000_000_000
+        else max 1_000_000_000 ((slicing_end_time - start_time) / slicing_steps)
+      in
       let step_idx = elapsed_ns / step_duration_ns in
       
       let target_pos =
@@ -174,7 +204,7 @@ let calculate_fast_quotes params state book corr ~position ~time_ns =
       
       (* 2. Determine target quoting based on tracking error *)
       let (desired_bids, desired_asks) =
-        if abs diff <= theta && time_ns < market_close then begin
+        if abs diff <= theta && time_ns < slicing_end_time then begin
           (* Passive Close-Out: Quote at inside market to liquidate cleanly *)
           let bid_price = best_bid in
           let ask_price = best_ask in
@@ -240,12 +270,6 @@ let calculate_fast_quotes params state book corr ~position ~time_ns =
       (next_state, concrete_actions)
     end else begin
       (* Normal Quoting Mode *)
-      let (policy_max_pos, policy_target_pos, is_liquidating) =
-        match corr.Corridor_protocol.policy with
-        | Corridor_protocol.PassiveQuoting p -> (p.max_pos, p.target_pos, false)
-        | Corridor_protocol.TwapSlicing p -> (p.target_qty * 2, p.target_qty, false)
-        | Corridor_protocol.DirectLiquidation -> (params.max_position, 0, true)
-      in
       let active_liquidate = is_liquidating || final_level = Liquidate in
       let (desired_bids, desired_asks) =
         if active_liquidate then
