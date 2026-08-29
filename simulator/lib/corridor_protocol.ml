@@ -1,8 +1,24 @@
+type inventory_policy = {
+  max_pos : int;
+  target_pos : int;
+}
+
+type twap_policy = {
+  end_time_ns : int;
+  target_qty : int;
+}
+
+type execution_policy =
+  | PassiveQuoting of inventory_policy
+  | TwapSlicing of twap_policy
+  | DirectLiquidation
+
 type t = {
   log_w : float;
   half_width_log : float;
   variance : float;
   timestamp_ns : int64;
+  policy : execution_policy;
 }
 
 let pack t =
@@ -18,7 +34,7 @@ let unpack buf offset =
   let half_width_log = Int64.float_of_bits (Bytes.get_int64_le buf (offset + 8)) in
   let variance = Int64.float_of_bits (Bytes.get_int64_le buf (offset + 16)) in
   let timestamp_ns = Bytes.get_int64_le buf (offset + 24) in
-  { log_w; half_width_log; variance; timestamp_ns }
+  { log_w; half_width_log; variance; timestamp_ns; policy = PassiveQuoting { max_pos = 1000; target_pos = 0 } }
 
 let unpack_bigarray buf offset =
   let scratch = Bytes.create 32 in

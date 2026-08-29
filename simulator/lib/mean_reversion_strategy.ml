@@ -120,6 +120,7 @@ let calculate_slow_signal params state ~mid_price ~interval_vol =
     half_width_log;
     variance = new_pvar;
     timestamp_ns = 0L;
+    policy = Corridor_protocol.PassiveQuoting { max_pos = params.max_position; target_pos = 0 };
   } in
   (next_state, corr)
 
