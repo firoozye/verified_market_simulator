@@ -14,34 +14,50 @@ Top-tier quantitative trading firms, most notably Jane Street, mitigate these ri
 
 The core advantage of OCaml in financial engineering lies in its algebraic data types and pattern matching, which force developers to handle all execution paths and errors explicitly at compile time. However, the future of system safety goes beyond compiler checks to formal verification. Using tools like Rocq (formerly Coq), developers can translate OCaml code into mathematical representations and prove that the trading system obeys specific, unbreakable invariants. For example, rather than testing whether a strategy respects its risk collar under thousands of simulated scenarios, a developer can mathematically prove that the function generating orders can never return a size greater than the maximum position limit. This mathematical guarantee eliminates runtime exceptions and execution boundary failures.
 
-## 3. The Lock-Free Shared-Memory Kernel
+## 3. The Lock-Free Shared-Memory Kernel & Execution Policies
 
-To maintain low latency in a multicore environment, high-frequency systems must avoid lock contention. When multiple threads compete for a single mutex lock to read or write the latest price parameters, the CPU cores spend significant time idling. We solve this by implementing a lock-free shared-memory kernel using OCaml's `Atomic` module. Below is the core logic used to share price corridors between the slow-signal generation thread and the fast-execution quoter thread:
+To maintain low latency in a multicore environment, high-frequency systems must avoid lock contention. When multiple threads compete for a single mutex lock to read or write the latest price parameters, the CPU cores spend significant time idling. We solve this by implementing a lock-free shared-memory kernel using OCaml's `Atomic` module. Additionally, to support dynamic and language-agnostic strategies, the corridor carries a polymorphic `execution_policy` variant, allowing the strategy to select and configure different execution methods (such as Avellaneda-Stoikov, Almgren-Chriss, TWAP, VWAP, or custom proprietary pegging models) at runtime:
 
 ```ocaml
-(* Define a price corridor containing log mid-price and spread width *)
+(* Define the polymorphic execution policies available to strategies *)
+type execution_policy =
+  | AvellanedaStoikov of av_params
+  | CarteaJaimungal of cj_params
+  | AlmgrenChriss of ac_params
+  | Twap of twap_params
+  | Vwap of vwap_params
+  | DirectLiquidation
+  | ProprietaryModel of prop_params
+
+(* Define the corridor protocol state shared between loops *)
 type corridor = {
-  log_mid : float;
-  half_width : float;
+  log_w : float;
+  half_width_log : float;
   variance : float;
+  timestamp_ns : int64;
+  policy : execution_policy;
 }
 
 (* Initialize the shared memory register using OCaml atomic reference *)
-let shared_corridor = Atomic.make { log_mid = 0.0; half_width = 0.0; variance = 0.0 }
+let shared_corridor = Atomic.make {
+  log_w = 0.0;
+  half_width_log = 0.0;
+  variance = 0.0;
+  timestamp_ns = 0L;
+  policy = AvellanedaStoikov { max_pos = 1000; target_pos = 0 };
+}
 
 (* The fast quoter thread reads the corridor with zero lock contention *)
 let get_latest_corridor () =
   Atomic.get shared_corridor
-
-(* The slow alpha thread updates the corridor using atomic swap *)
-let update_corridor new_corridor =
-  Atomic.set shared_corridor new_corridor
 ```
 
-At the hardware level, OCaml's `Atomic.get` and `Atomic.set` translate directly to atomic assembly instructions that are managed by the CPU cache coherency protocol. This bypasses the operating system kernel stack and avoids mutex locking, allowing the fast-execution quoter to read the latest price parameters in a few nanoseconds, completely unhindered by the heavy mathematical calculations running in the slow-signal thread.
+At the hardware level, OCaml's `Atomic.get` and `Atomic.set` translate directly to atomic assembly instructions that are managed by the CPU cache coherency protocol. This bypasses the operating system kernel stack and avoids mutex locking, allowing the fast-execution quoter to read the latest price parameters and active execution policy in a few nanoseconds, completely unhindered by the heavy mathematical calculations running in the slow-signal thread.
 
-## 4. Hybrid Architecture: Predictive Models and Verified Risk Gates
+## 4. Feed Abstraction Layer & Trader Netting Aggregator
 
-Modern quantitative trading requires a clean separation of concerns between statistical prediction and execution safety. Machine learning models excel at forecasting volatility, spread boundaries, and short-term price direction. However, because these models are probabilistic, they cannot be trusted with direct execution or risk management. An AI model can behave unpredictably during black swan events or structural market shifts.
+To prevent strategies from being hardcoded to specific market data depths, we introduce an abstract feed interface (`Order_book.S`). Functorizing the quoting engine over this interface allows it to run transparently on either Level 2 (aggregated price-depth) or Level 3 (order-by-order queue tracking) feeds. Level 2 modules estimate execution probabilities using price-distance decay models, while Level 3 modules use the exact queue positions.
 
-We address this by separating the system into a slow, predictive path and a fast, verified path. The slow path runs machine learning or statistical forecasting models to update the price corridors and spreads. The fast path contains a verified functional core that takes these corridors and compares them against strict, mathematically proven risk gates. Even if a predictive model outputs an extreme parameter due to anomalous input data, the verified gate acts as an absolute physical boundary, capping order sizes, enforcing passive-only quoting rules, and ensuring that the strategy remains within its safe operating limits. This hybrid design combines the profitability of advanced statistical models with the absolute safety of formal mathematical proofs.
+When running multiple strategies on a single asset, placing conflicting quotes can lead to wash trading and unnecessary fee generation. We resolve this by routing strategy outputs through a unified `Trader` aggregator. The trader nets exposures and opposing volumes at each price level, merging them into a single, netted quoting ladder. The netted desired ladder is then reconciled with the active exchange orders, minimizing the latency footprint and transaction fees.
+
+Even if a predictive model outputs anomalous parameters, this abstract execution core, combined with formal Rocq proofs of position limit safety, ensures that the strategy always runs within verified risk gates. This hybrid design combines the flexibility of high-level signals (which can be researched and written in any language like Python) with the absolute safety and sub-microsecond speed of a native OCaml execution kernel.
