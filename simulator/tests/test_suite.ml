@@ -191,6 +191,18 @@ let test_cartea_jaimungal () =
   assert (t_pos_drift > t_neg_drift);
   Printf.printf "test_cartea_jaimungal passed!\n"
 
+let test_trader () =
+  let module TestTrader = Simulator_lib.Trader.Make(Simulator_lib.Order_book.L3Book) in
+  let open TestTrader in
+  let s = default_state in
+  let (s1, _) = update_strategy_quotes s 1 ~position:10 ~desired_bids:[(100, 10)] ~desired_asks:[(102, 5)] in
+  let (s2, _) = update_strategy_quotes s1 2 ~position:(-5) ~desired_bids:[(102, 2)] ~desired_asks:[(100, 3)] in
+  let active_buys = List.filter (fun (_, side, _, _) -> side = Models.Buy) s2.active_orders in
+  let active_sells = List.filter (fun (_, side, _, _) -> side = Models.Sell) s2.active_orders in
+  assert (List.exists (fun (_, _, p, sz) -> p = 100 && sz = 7) active_buys);
+  assert (List.exists (fun (_, _, p, sz) -> p = 102 && sz = 3) active_sells);
+  Printf.printf "test_trader passed!\n"
+
 let () =
   Printf.printf "Running OCaml Backtesting Orchestrator Unit Tests...\n";
   test_stride_bounds ();
@@ -203,4 +215,5 @@ let () =
   test_exec_slicing ();
   test_almgren_chriss ();
   test_cartea_jaimungal ();
+  test_trader ();
   Printf.printf "All OCaml Orchestrator Unit Tests PASSED!\n"
