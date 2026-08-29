@@ -1,2 +1,0 @@
-1) Do we care about quantity when filling orderes.
-2) Do we want to track algo orders separately from market orders? If so, we need to add an order ID to the Order class and track it in the AlgorithmFeedback.

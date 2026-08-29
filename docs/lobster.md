@@ -1,3 +1,0 @@
-- There is a one-to-one correspondance between rows in message.csv and orderbook.csv
-    - Row N in the orderbook.csv represents the state of the limit order book immediately after the event at row N in the message.csv has been executed and applied
-    - To get timestamp of orderbook row N, get timestamp from message row N
