@@ -26,3 +26,4 @@ end
 
 module L3Book : S with type t = Models.book
 module L2Book : S
+module L2FlatBook : S

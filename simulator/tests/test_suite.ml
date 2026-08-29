@@ -226,6 +226,29 @@ let test_portfolio_coordinator () =
   assert (StringMap.mem "MSFT" s3.directives);
   Printf.printf "test_portfolio_coordinator passed!\n"
 
+let test_l2_flat_book () =
+  let open Simulator_lib.Order_book in
+  let open Models in
+  let book = L2FlatBook.empty in
+  let msg1 = { event_type = Submit; direction = Buy; time_ns = 100; order = { id = 1; size = 100; price = 10000 } } in
+  let msg2 = { event_type = Submit; direction = Sell; time_ns = 101; order = { id = 2; size = 50; price = 10010 } } in
+  let book1 = L2FlatBook.process_message book msg1 in
+  let book2 = L2FlatBook.process_message book1 msg2 in
+  assert (L2FlatBook.get_best_bid_ask book2 = (10000, 10010));
+  assert (L2FlatBook.get_volume_at book2 10000 Buy = 100);
+  assert (L2FlatBook.get_volume_at book2 10010 Sell = 50);
+
+  let msg3 = { event_type = ExecuteVisible; direction = Sell; time_ns = 102; order = { id = 2; size = 20; price = 10010 } } in
+  let book3 = L2FlatBook.process_message book2 msg3 in
+  assert (L2FlatBook.get_volume_at book3 10010 Sell = 30);
+  
+  let msg4 = { event_type = Cancel; direction = Buy; time_ns = 103; order = { id = 1; size = 0; price = 10000 } } in
+  let book4 = L2FlatBook.process_message book3 msg4 in
+  let (bb, _) = L2FlatBook.get_best_bid_ask book4 in
+  assert (bb = 0);
+  assert (L2FlatBook.get_volume_at book4 10000 Buy = 0);
+  Printf.printf "test_l2_flat_book passed!\n"
+
 let () =
   Printf.printf "Running OCaml Backtesting Orchestrator Unit Tests...\n";
   test_stride_bounds ();
@@ -240,4 +263,5 @@ let () =
   test_cartea_jaimungal ();
   test_trader ();
   test_portfolio_coordinator ();
+  test_l2_flat_book ();
   Printf.printf "All OCaml Orchestrator Unit Tests PASSED!\n"

@@ -27,6 +27,7 @@ let run_backtest path latency_us csv_out_path_opt =
     | None -> None
   in
   let start_wall = Unix.gettimeofday () in
+  Affinity.pin_thread 4;
 
   let scratch_buf = Bytes.create 8 in
   let read_int64_le buf offset =
@@ -105,6 +106,7 @@ let run_backtest path latency_us csv_out_path_opt =
 
   (* Spawn the slow-signal calculations on a separate CPU domain *)
   let slow_domain = Domain.spawn (fun () ->
+    Affinity.pin_thread 2;
     let rec slow_loop state =
       if Atomic.get run_finished then ()
       else
