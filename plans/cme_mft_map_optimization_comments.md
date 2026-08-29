@@ -1083,4 +1083,124 @@ to passive quoting with
   The fast quoter pattern-matches on the policy and delegates the quote math to the corresponding utility function in your library. This structure is highly scalable. Your fast execution
   engine remains a single, low-latency, and verified loop, while the mathematical policies themselves can be added, updated, or proven in isolation.
 
+---
+
+────────────────────────────────────────────────────────────
+> is it time for us to move to phase 2  then? the abstraction? Before this I wanted to ask are there other invariants we shoudl have at this point or is it ok relying on the core verified
+  code?
+
+▾ Thought for 3s, 745 tokens
+  Evaluating Abstraction Readiness
+
+  I'm pondering the move to phase two: abstraction. Before diving in, I need to solidify invariants. Is the core verified code sufficient, or are there additional invariants we should define
+  now? My thought process is currently evaluating what is needed at the current stage.
+
+
+  Defining Safety Invariants
+
+  I've been drilling down on safety. The core verified code, with its price sorting and risk gate checks, provides a good foundation. However, introducing Stop-Loss and Toxicity Filters
+  necessitates new invariants. My focus is now on those. Specifically, I'm defining invariants to shield against stop-loss code bugs or latency loops. Key invariants include preventing
+  increased exposure during liquidations, blocking toxic orders, and ensuring trailing stop references are properly bounded. I'm relying on these invariants within the local fast_quoter.ml.
+  It is safe to rely on the core verified code for our primary structural safety, which means we are ready to move to Phase 2.
+
+  The existing Rocq proofs for the Risk Gate and matching engine already guarantee our most critical safety invariants, ensuring that the book remains sorted and that your net position can
+  never exceed the hard maximum, regardless of any upstream logic errors. However, now that we have introduced the stop-loss state machine and toxicity filters, we should establish their
+  behavioral invariants. For example, when in the Defend or Reduce state, the quoter must never place an order that increases exposure, and when a toxicity limit is breached, no orders
+  should be placed on that side. While these are currently implemented as OCaml checks inside the fast quoter, we can plan to formally verify them later by incorporating them into the Risk
+  Gate as verified pre-trade safety rules.
+
+  Moving to Phase 2 is the natural next step. We will define the abstract module signature  Order_book.S  and functorize the execution and signal code. This will allow the strategies and
+  the fast quoter to run transparently on either Level 2 aggregated depth or Level 3 order-by-order queues. By doing this abstraction now, we make sure that our polymorphic execution
+  engine is decoupled from the underlying feed format before we begin high-performance optimizations.
+────────────────────────────────────────────────────────────
+> is it time for us to move to phase 2  then? the abstraction? Before this I wanted to ask are there other invariants we shoudl have at this point or is it ok relying on the core verified
+  code?
+
+▾ Thought for 3s, 745 tokens
+  Evaluating Abstraction Readiness
+
+  I'm pondering the move to phase two: abstraction. Before diving in, I need to solidify invariants. Is the core verified code sufficient, or are there additional invariants we should define
+  now? My thought process is currently evaluating what is needed at the current stage.
+
+
+  Defining Safety Invariants
+
+  I've been drilling down on safety. The core verified code, with its price sorting and risk gate checks, provides a good foundation. However, introducing Stop-Loss and Toxicity Filters
+  necessitates new invariants. My focus is now on those. Specifically, I'm defining invariants to shield against stop-loss code bugs or latency loops. Key invariants include preventing
+  increased exposure during liquidations, blocking toxic orders, and ensuring trailing stop references are properly bounded. I'm relying on these invariants within the local fast_quoter.ml.
+  It is safe to rely on the core verified code for our primary structural safety, which means we are ready to move to Phase 2.
+
+  The existing Rocq proofs for the Risk Gate and matching engine already guarantee our most critical safety invariants, ensuring that the book remains sorted and that your net position can
+  never exceed the hard maximum, regardless of any upstream logic errors. However, now that we have introduced the stop-loss state machine and toxicity filters, we should establish their
+  behavioral invariants. For example, when in the Defend or Reduce state, the quoter must never place an order that increases exposure, and when a toxicity limit is breached, no orders
+  should be placed on that side. While these are currently implemented as OCaml checks inside the fast quoter, we can plan to formally verify them later by incorporating them into the Risk
+  Gate as verified pre-trade safety rules.
+
+  Moving to Phase 2 is the natural next step. We will define the abstract module signature  Order_book.S  and functorize the execution and signal code. This will allow the strategies and
+  the fast quoter to run transparently on either Level 2 aggregated depth or Level 3 order-by-order queues. By doing this abstraction now, we make sure that our polymorphic execution
+  engine is decoupled from the underlying feed format before we begin high-performance optimizations.
+---
+
+────────────────────────────────────────────────────────────
+> Explain to me first what you meant about order_id in the L2 book. If we hvae onyl L2 books we do not know our quuee positon. Waht is the tick-distance agg fill prob heuristic then? I wan t
+  to make srue we arent assuming more info than we can keep track of?
+
+▾ Thought for 3s, 868 tokens
+  Clarifying Order IDs
+
+  I'm focusing now on the user's concerns about `order_id` within the L2 book context. It seems there's confusion: they are worried that without the full order book (L3) they can't determine
+  their queue position. I'm aiming to provide a clear explanation to address this uncertainty. The goal is to provide enough clarity to the user to allow them to make a decision about their
+  building request.
+
+
+  Defining Order ID Function
+
+  I've clarified the role of the `order_id` map. It's solely for processing the book feed, acting as an internal lookup to translate Level 3 events into Level 2 data. It's not for tracking
+  our queue position, or any queue positions; it's a feed-parsing requirement. Now I'm shifting to how the quoter handles the lack of queue information, looking at tick-distance decay as a
+  Level 2 heuristic.
+  To process the raw market feed, the Level 2 book must track order IDs. The LOBSTER historical data files are composed of Level 3 order-by-order messages, which look like: "Add Order",
+  "Cancel Order ID 12345", or "Execute Order ID 12345". When a cancellation or execution event occurs, the feed does not specify the price of the order; it only gives the order ID. To
+  aggregate sizes by price level correctly in a Level 2 book, the parser must know which price level to subtract the volume from. To do this, it maintains a simple internal dictionary
+  mapping each order ID to its price. This dictionary is strictly a feed-parsing utility to keep the aggregated price levels accurate. It does not track queues, queue positions, or
+  execution priority, meaning it does not expose any queue-level information to the strategy.
+
+  Since a Level 2 book does not track queues, a trader using Level 2 data cannot calculate their queue position. This is why we use the tick-distance aggregate fill probability heuristic.
+
+  This heuristic relies on the microstructural principle that the probability of a limit order getting filled decays as its distance from the mid-price increases. An order placed right at
+  the inside market has a near-certain chance of execution, whereas an order placed fifty ticks deep in the book has a very low probability. The Level 2 fill probability model simply
+  computes the distance in ticks between your quote price and the current mid-price and decays the fill probability linearly from one down to zero. This calculation only requires the best
+  bid, best ask, and your quote price. It does not look at order queues or assume any queue priority tracking, making it a pure Level 2 metric.
+
+────────────────────────────────────────────────────────────
+> oh it's a really dumb heuristic.. I see. I thin kthere are more serious empirical improvements to that. I have heard we can 'walk the book' to estimate the best place to put an order. that
+  the prob shouldnt decay linearly necessarily or exponentially? Perhaps that's only for the L3 enhancement though.
+
+▾ Thought for 3s, 669 tokens
+  Considering Order Placement
+
+  Okay, so I'm rethinking this heuristic. It seems pretty basic, and I'm starting to see potential empirical improvements. Someone mentioned "walking the book," which sounds like a promising
+  approach to estimate the best order placement. I'm also questioning the linear or exponential decay of probability; it probably needs something more nuanced.
+
+
+  Analyzing Depth & Volume
+
+  I've been drilling deeper into the concept of "walking the book." It's clear that simple linear decay is inadequate. For L2, it means analyzing the cumulative depth up to a certain price
+  level, identifying size barriers, and considering historical fill rates. A more sophisticated model will calculate the ratio of the quote's price-level size to historical trade volume, or
+  relative depth density. Right now, I am estimating the fill probability of my quote.
+  You are right that a linear distance decay is a basic baseline, and there are far more sophisticated empirical models. The concept of "walking the book" to estimate the optimal price
+  level is a standard technique in high-frequency trading and can be applied to both Level 2 and Level 3 feeds.
+
+  In a Level 2 environment, walking the book means inspecting the cumulative size of the price levels between the mid-price and your target price. Instead of assuming the fill probability
+  only depends on tick distance, a book-walking model looks at the total resting volume standing in front of you. If there is a massive wall of volume at the first three bid levels, your
+  bid at the fourth level is shielded and has a very low probability of being filled anytime soon. Conversely, if the book is thin, your order can be reached quickly. By walking the book,
+  the Level 2 model calculates a probability based on the ratio of your order's cumulative depth to the historical average trade sizes or trading rates, which is much more empirically
+  sound than simple price distance.
+
+  In a Level 3 environment, this is enhanced because you can walk your own order's queue. You see not just the aggregate depth, but the exact order sizes ahead of you and whether they are
+  being depleted by cancellations or aggressive fills.
+
+  This is the beauty of our abstract signature. Because  estimate_fill_probability  is defined on  Order_book.S , the strategy itself does not need to know how the probability is computed.
+  The  L2Book  implementation can walk its price-depth maps to estimate depth-based fill decay, while the  L3Book  can walk its queue-rev lists to calculate queue-priority fills, allowing
+  you to plug in and swap these sophisticated models without changing a line of your quoting code.
+
 
