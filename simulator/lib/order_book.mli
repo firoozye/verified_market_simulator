@@ -23,3 +23,6 @@ module type S = sig
   (* Abstract toxicity metric (OFI or similar) *)
   val calculate_toxicity : t -> float
 end
+
+module L3Book : S with type t = Models.book
+module L2Book : S

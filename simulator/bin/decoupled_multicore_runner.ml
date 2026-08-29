@@ -1,6 +1,8 @@
 open Models
 open Simulator_lib
 
+module Strategy = Mean_reversion_strategy.Make (Order_book.L3Book)
+
 type slow_input = {
   mid_price : float;
   interval_vol : float;
@@ -109,8 +111,8 @@ let run_backtest path latency_us csv_out_path_opt =
         match Atomic.get slow_mailbox with
         | Some input ->
             Atomic.set slow_mailbox None; (* Clear mailbox *)
-            let (next_state, corr) = Mean_reversion_strategy.calculate_slow_signal
-              Mean_reversion_strategy.default_params
+            let (next_state, corr) = Strategy.calculate_slow_signal
+              Strategy.default_params
               state
               ~mid_price:input.mid_price
               ~interval_vol:input.interval_vol
@@ -121,12 +123,12 @@ let run_backtest path latency_us csv_out_path_opt =
             Domain.cpu_relax (); (* Yield CPU slice *)
             slow_loop state
     in
-    slow_loop Mean_reversion_strategy.default_state
+    slow_loop Strategy.default_state
   ) in
 
   let count = ref 0 in
   let current_eb = ref { Execution_book.empty with market_book = book_with_bids } in
-  let strategy_state = ref Mean_reversion_strategy.default_state in
+  let strategy_state = ref Strategy.default_state in
   let next_slow_trigger = ref 0 in
   let slow_trigger_interval = 1_000_000_000 in (* 1 second of historical time *)
   let latency_ns = latency_us * 1000 in
@@ -210,8 +212,8 @@ let run_backtest path latency_us csv_out_path_opt =
 
     (* Fast Quoter Execution: Read latest corridor atomic target from slow domain *)
     let corr = Atomic.get shared_corridor in
-    let (next_strat, actions) = Mean_reversion_strategy.calculate_fast_quotes
-      Mean_reversion_strategy.default_params
+    let (next_strat, actions) = Strategy.calculate_fast_quotes
+      Strategy.default_params
       !strategy_state
       !current_eb.market_book
       corr

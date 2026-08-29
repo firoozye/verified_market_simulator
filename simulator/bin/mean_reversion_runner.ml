@@ -1,6 +1,8 @@
 open Models
 open Simulator_lib
 
+module Strategy = Mean_reversion_strategy.Make (Order_book.L3Book)
+
 let scratch_buf = Bytes.create 8
 
 let read_int64_le buf offset =
@@ -92,7 +94,7 @@ let process_file path latency_us csv_out_path_opt =
   Printf.printf "Initial book loaded. Streaming messages...\n%!";
   let count = ref 0 in
   let current_eb = ref { Execution_book.empty with market_book = book_with_bids } in
-  let strategy_state = ref Mean_reversion_strategy.default_state in
+  let strategy_state = ref Strategy.default_state in
   let next_wakeup_time = ref 0 in
   let wakeup_interval = 1_000_000_000 in (* 1 second *)
   let latency_ns = latency_us * 1000 in
@@ -165,8 +167,8 @@ let process_file path latency_us csv_out_path_opt =
       let best_ask = match Market_book.PriceMap.min_binding_opt !current_eb.market_book.asks with Some (p, _) -> p | None -> 0 in
       let best_bid = match Market_book.PriceMap.max_binding_opt !current_eb.market_book.bids with Some (p, _) -> p | None -> 0 in
       
-      let (next_strat, actions) = Mean_reversion_strategy.process
-        Mean_reversion_strategy.default_params
+      let (next_strat, actions) = Strategy.process
+        Strategy.default_params
         !strategy_state
         !current_eb.market_book
         ~position:!current_eb.algo_book.position

@@ -1203,4 +1203,62 @@ to passive quoting with
   The  L2Book  implementation can walk its price-depth maps to estimate depth-based fill decay, while the  L3Book  can walk its queue-rev lists to calculate queue-priority fills, allowing
   you to plug in and swap these sophisticated models without changing a line of your quoting code.
 
+---
+> let's take a step back - we would like to be able to choose between execution methods or policies even in pythjon. We want to be able t ochange the almgren-chriss params or similar within
+  a python code. Would we ned functors to do this? We odn't want to stop this communication going on
+
+▾ Thought for 3s, 752 tokens
+  Considering Execution Options
+
+  I'm examining how to allow flexible execution method selection and parameter adjustments within Python. The initial focus is on the potential need for functors to achieve this level of
+  dynamic control over execution policies, specifically concerning options like the Almgren-Chriss parameters. I'm trying to decide if functors are the ideal vehicle to provide this
+  functionality.
+  You do not need OCaml functors in Python to switch execution methods or update parameters. Functors are only used at compile time inside the OCaml binary to optimize the book
+  representation (L2 vs. L3). At runtime, all communication of policies and parameters is handled via simple binary serialization.
+
+  To control this from Python, we assign a numeric tag to each execution policy and layout their parameters in a flat binary structure inside the shared-memory corridor buffer. For
+  example, byte twenty-four of the buffer can represent the active policy tag (where zero is Avellaneda-Stoikov, one is Almgren-Chriss, and two is TWAP). The subsequent bytes hold the
+  parameters, such as target quantity, risk aversion, and time horizon.
+
+  When your Python code wants to change the execution parameters or switch the policy, it simply writes the corresponding tag and float values to the shared-memory file. On the next tick,
+  the OCaml runner deserializes these bytes into the corresponding OCaml policy variant and feeds it to the execution engine. OCaml then immediately executes the new policy, whether it is
+  calculating an Almgren-Chriss liquidation path or running an inside-market peg. This keeps the execution pipeline low-latency and gives Python full, runtime control over your execution
+  methods without requiring any compile-time dependencies.
+
+────────────────────────────────────────────────────────────
+> this sound good but numeric or some .. what is is caleld in python -... an eval? some itemised representaiton that it can choose between .. you can map it to nujmeric. basically we would
+  need some python code to do this for us.
+
+▾ Thought for 3s, 647 tokens
+  Considering Numeric Options
+
+  I'm now thinking about how to represent the "good" sound numerically or through some itemized representation. I'm leaning towards something akin to Python's `eval`, a way to allow for
+  choice mapping to numeric values. Ultimately, Python code may be necessary to facilitate this process.
+  In Python, this itemized representation is called an Enum (Enumeration). We can define an integer-based enum that maps each policy name to its corresponding numeric tag, such as
+  ExecutionPolicy.ALMGREN_CHRISS  mapping to two.
+
+  To make this clean and maintainable, we write a Python helper module, which we can call  corridor_protocol.py . This module defines the  ExecutionPolicy  enum and uses Python's native
+  struct  library to handle the binary layout. The  struct.pack  function takes your Python values (like floats and integers) and packs them into a byte string that matches OCaml's binary
+  memory layout exactly.
+
+  For example, your Python strategy can switch policies by executing:
+
+    import struct
+    from enum import IntEnum
+
+    class ExecutionPolicy(IntEnum):
+        AVELLANEDA_STOIKOV = 0
+        CARTEA_JAIMUNGAL = 1
+        ALMGREN_CHRISS = 2
+        TWAP = 3
+        VWAP = 4
+        DIRECT_LIQUIDATION = 5
+
+    def pack_corridor(log_w, variance, half_width_log, timestamp_ns, policy, param_int, param_float):
+        # '<dddqidd' packs three doubles, one int64, one int32, and two doubles in little-endian format
+        return struct.pack('<dddqidd', log_w, variance, half_width_log, timestamp_ns, int(policy), param_int, param_float)
+
+  By using this helper script, your Python strategy code remains readable, choosing policies using standard enum names, while the underlying communications pipeline handles the
+  serialization to the OCaml quoter.
+
 
