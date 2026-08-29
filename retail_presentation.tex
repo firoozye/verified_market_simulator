@@ -278,9 +278,10 @@ let update_corridor new_corridor = Atomic.set shared_corridor new_corridor
 
   \begin{block}{Throughput and Latency Metrics}
     \begin{itemize}
-      \item \textbf{Execution Throughput}: Proved processing speed of over \textbf{480,000 to 508,000 messages per second} per OCaml 5 CPU domain.
+      \item \textbf{Raw Ingestion Speed}: Processed over \textbf{480,000 to 508,000 messages per second} per OCaml 5 CPU domain for raw book updates.
+      \item \textbf{Active Trading Throughput}: Processed over \textbf{163,000 messages per second} (6.1 microseconds average latency) under full strategy execution, stop-loss checks, toxicity filters, trader wash netting, and multicore EWMC risk updates.
       \item \textbf{Multi-Ticker Benchmark}: Processes a full day of LOBSTER messages for 5 symbols in parallel across 5 domains in only \textbf{7.30 seconds} (over 13.6 million messages total, at an aggregate rate of \textbf{1.86 million messages per second}).
-      \item \textbf{Latency}: Sub-microsecond tick-to-trade latency enabled by lock-free atomic shared-memory registers.
+      \item \textbf{Latency}: Sub-microsecond tick-to-trade latency on the execution hot path enabled by lock-free atomic registers and core-affinity pinning.
     \end{itemize}
   \end{block}
 \end{frame}
