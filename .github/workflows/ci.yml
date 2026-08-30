@@ -21,7 +21,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          opam install --deps-only --with-test .
+          opam install --deps-only --with-test ./simulator
           opam install coq.8.19.2
 
       - name: Compile and Verify Proofs
