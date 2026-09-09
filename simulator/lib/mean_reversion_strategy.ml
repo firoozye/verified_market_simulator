@@ -119,11 +119,14 @@ module Make (Book : Order_book.S) = struct
     } in
 
     let corr = {
-      Corridor_protocol.log_w = new_w;
+      Slow_signal.log_w = new_w;
       half_width_log;
       variance = new_pvar;
       timestamp_ns = 0L;
-      policy = Corridor_protocol.AvellanedaStoikov { max_pos = params.max_position; target_pos = 0 };
+      abs = 0.0;
+      oi_ref = 0.0;
+      oi_beta = 0.0;
+      intercept_adj = 0.0;
     } in
     (next_state, corr)
 
@@ -142,6 +145,7 @@ module Make (Book : Order_book.S) = struct
     close_out_start_pos = s.close_out_start_pos;
     close_out_trajectory = s.close_out_trajectory;
     close_out_start_time = s.close_out_start_time;
+    abs_state = Order_book.L3FillProb.init_abs;
   }
 
   let translate_state_from_fast (s : state) (fs : FastQuoter.state) : state = {
@@ -170,12 +174,22 @@ module Make (Book : Order_book.S) = struct
     sl_liquidate_threshold = p.sl_liquidate_threshold;
     sl_reset_threshold = p.sl_reset_threshold;
     sl_persistence_duration_ns = p.sl_persistence_duration_ns;
+    tick_size = FastQuoter.default_params.tick_size;
+    max_quote_levels = FastQuoter.default_params.max_quote_levels;
+    min_fill_prob = FastQuoter.default_params.min_fill_prob;
+    l3_adj_ticks = FastQuoter.default_params.l3_adj_ticks;
+    l3_adj_max = FastQuoter.default_params.l3_adj_max;
+    abs_alpha = FastQuoter.default_params.abs_alpha;
+    depth_curve = FastQuoter.default_params.depth_curve;
   }
 
-  let calculate_fast_quotes params state book corr ~position ~time_ns =
+  let calculate_fast_quotes params state book corr policy ~position ~time_ns =
     let fast_params = translate_params params in
     let fast_state = translate_state_to_fast state in
-    let (next_fast_state, actions) = FastQuoter.calculate_fast_quotes fast_params fast_state book corr ~position ~time_ns in
+    let (next_fast_state, actions) =
+      FastQuoter.calculate_fast_quotes fast_params fast_state book corr policy
+        Mm_utils.neutral_inventory ~position ~time_ns
+    in
     let next_state = translate_state_from_fast state next_fast_state in
     (next_state, actions)
 
@@ -189,17 +203,16 @@ module Make (Book : Order_book.S) = struct
       let market_close = 57_600_000_000_000 in
       let policy =
         if time_ns >= close_out_start then
-          Corridor_protocol.AlmgrenChriss {
+          Slow_signal.Directional (Slow_signal.AlmgrenChriss {
             target_qty = position;
             end_time_ns = market_close;
             risk_aversion = params.risk_aversion;
-          }
+          })
         else
-          Corridor_protocol.AvellanedaStoikov {
+          Slow_signal.Passive (Slow_signal.AvellanedaStoikov {
             max_pos = params.max_position;
             target_pos = 0;
-          }
+          })
       in
-      let corr = { corr with policy } in
-      calculate_fast_quotes params next_state_slow book corr ~position ~time_ns
+      calculate_fast_quotes params next_state_slow book corr policy ~position ~time_ns
 end

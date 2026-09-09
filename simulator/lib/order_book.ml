@@ -1,3 +1,28 @@
+module L3FillProb = struct
+  type abs_state = {
+    abs : float;
+    abs_inv : float;
+  }
+
+  let init_abs = { abs = 0.0; abs_inv = 0.0 }
+
+  let update_abs state ~bid_vol ~ask_vol ~alpha =
+    let total = float_of_int (bid_vol + ask_vol) in
+    let new_abs =
+      if state.abs = 0.0 then total
+      else (1.0 -. alpha) *. state.abs +. alpha *. total
+    in
+    let new_abs_inv = if new_abs > 0.0 then 1.0 /. new_abs else 0.0 in
+    { abs = new_abs; abs_inv = new_abs_inv }
+
+  (* pen = min(adj_max, size_ahead * abs_inv); fill_prob = 1 - min(1, pen * adj_ticks) *)
+  let estimate ~size_ahead ~abs_inv ~adj_ticks ~adj_max =
+    if abs_inv = 0.0 then 0.5
+    else
+      let pen = Float.min adj_max (float_of_int size_ahead *. abs_inv) in
+      Float.max 0.0 (1.0 -. Float.min 1.0 (pen *. adj_ticks))
+end
+
 module type S = sig
   type t
   type book_type = L2 | L3

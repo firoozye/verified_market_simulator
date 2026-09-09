@@ -46,24 +46,25 @@ module Make (Book : Order_book.S) : sig
     state ->
     mid_price:float ->
     interval_vol:float ->
-    state * Corridor_protocol.t
+    state * Slow_signal.t
 
   val calculate_fast_quotes :
     params ->
     state ->
     Book.t ->
-    Corridor_protocol.t ->
+    Slow_signal.t ->
+    Slow_signal.execution_policy ->
     position:int ->
     time_ns:int ->
     state * Mm_utils.action list
 
   (* Combined entrypoint composed of the decoupled slow and fast steps *)
-  val process : 
-    params -> 
-    state -> 
-    Book.t -> 
-    position:int -> 
-    interval_vol:float -> 
+  val process :
+    params ->
+    state ->
+    Book.t ->
+    position:int ->
+    interval_vol:float ->
     time_ns:int ->
     state * Mm_utils.action list
 end

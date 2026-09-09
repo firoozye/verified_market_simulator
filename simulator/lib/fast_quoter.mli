@@ -12,6 +12,8 @@ module Make (Book : Order_book.S) : sig
     close_out_start_pos : int option;
     close_out_trajectory : int list option;
     close_out_start_time : int option;
+    (* ABS tracker for L3 fill probability *)
+    abs_state : Order_book.L3FillProb.abs_state;
   }
 
   val default_state : state
@@ -27,6 +29,14 @@ module Make (Book : Order_book.S) : sig
     sl_liquidate_threshold : int;
     sl_reset_threshold : int;
     sl_persistence_duration_ns : int;
+    (* Multi-level quoting (DepthProfile) *)
+    tick_size : int;
+    max_quote_levels : int;
+    min_fill_prob : float;
+    l3_adj_ticks : float;    (* fill prob adj_ticks parameter *)
+    l3_adj_max : float;      (* fill prob adj_max parameter *)
+    abs_alpha : float;       (* EWMA alpha for ABS tracker *)
+    depth_curve : Mm_utils.DepthProfile.curve;
   }
 
   val default_params : params
@@ -35,7 +45,9 @@ module Make (Book : Order_book.S) : sig
     params ->
     state ->
     Book.t ->
-    Corridor_protocol.t ->
+    Slow_signal.t ->
+    Slow_signal.execution_policy ->
+    Mm_utils.inventory_state ->
     position:int ->
     time_ns:int ->
     state * Mm_utils.action list

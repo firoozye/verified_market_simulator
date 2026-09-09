@@ -93,11 +93,14 @@ let run_backtest path latency_us csv_out_path_opt =
   (* Shared atomic mailboxes for lock-free communication between the two domains *)
   let initial_mid = get_mid_price book_with_bids |> float_of_int in
   let initial_corridor = {
-    Corridor_protocol.log_w = log initial_mid;
+    Slow_signal.log_w = log initial_mid;
     half_width_log = 0.01;
     variance = 1e-5;
     timestamp_ns = 0L;
-    policy = Corridor_protocol.AvellanedaStoikov { max_pos = 1000; target_pos = 0 };
+    abs = 0.0;
+    oi_ref = 0.0;
+    oi_beta = 0.0;
+    intercept_adj = 0.0;
   } in
   
   let shared_corridor = Atomic.make initial_corridor in
@@ -214,11 +217,27 @@ let run_backtest path latency_us csv_out_path_opt =
 
     (* Fast Quoter Execution: Read latest corridor atomic target from slow domain *)
     let corr = Atomic.get shared_corridor in
+    let close_out_start = 56_700_000_000_000 in
+    let market_close = 57_600_000_000_000 in
+    let policy =
+      if time_ns >= close_out_start then
+        Slow_signal.Directional (Slow_signal.AlmgrenChriss {
+          target_qty = !current_eb.algo_book.position;
+          end_time_ns = market_close;
+          risk_aversion = Strategy.default_params.risk_aversion;
+        })
+      else
+        Slow_signal.Passive (Slow_signal.AvellanedaStoikov {
+          max_pos = Strategy.default_params.max_position;
+          target_pos = 0;
+        })
+    in
     let (next_strat, actions) = Strategy.calculate_fast_quotes
       Strategy.default_params
       !strategy_state
       !current_eb.market_book
       corr
+      policy
       ~position:!current_eb.algo_book.position
       ~time_ns
     in

@@ -1,3 +1,10 @@
+module L3FillProb : sig
+  type abs_state = { abs : float; abs_inv : float }
+  val init_abs : abs_state
+  val update_abs : abs_state -> bid_vol:int -> ask_vol:int -> alpha:float -> abs_state
+  val estimate : size_ahead:int -> abs_inv:float -> adj_ticks:float -> adj_max:float -> float
+end
+
 module type S = sig
   type t
   
