@@ -6,6 +6,7 @@ From Coq Require Export ExtrOcamlNatInt.
 Require Import proofs.Models.
 Require Import proofs.SizeAugmentedQueue.
 Require Import proofs.MarketBook.
+Require Import proofs.Provenance.
 
 Extraction Language OCaml.
 
@@ -88,3 +89,4 @@ Extract Constant MarketBook.cancel_queue => "(fun oid remove_qty is_full_remove 
 Set Extraction Output Directory ".".
 Extraction "size_augmented_queue.ml" SizeAugmentedQueue.empty SizeAugmentedQueue.is_empty SizeAugmentedQueue.enqueue SizeAugmentedQueue.cancel SizeAugmentedQueue.get_position SizeAugmentedQueue.queue_rev_list.
 Extraction "market_book_extracted.ml" empty get_next_queue_position process_message process_initial_order get_top_n_levels.
+Extraction "provenance_extracted.ml" Provenance.create_initial_chain Provenance.append_record.
