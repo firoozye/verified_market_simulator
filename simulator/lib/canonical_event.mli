@@ -13,6 +13,7 @@ type capability_matrix = {
 }
 
 type canonical_event = {
+  schema_version : string;
   event_id : int64;
   exchange_time_ns : int64;
   receive_time_ns : int64;
@@ -22,10 +23,13 @@ type canonical_event = {
   size : Models.Size.t;
   order_id : Models.OrderId.t option;
   capability : capability_level;
+  provenance : Provenance.provenance_record;
 }
 
 val default_capability : capability_level -> capability_matrix
+
 val create_canonical_event :
+  ?schema_version:string ->
   event_id:int64 ->
   exchange_time_ns:int64 ->
   receive_time_ns:int64 ->
@@ -35,4 +39,6 @@ val create_canonical_event :
   size:Models.Size.t ->
   order_id:Models.OrderId.t option ->
   capability:capability_level ->
+  provenance:Provenance.provenance_record ->
+  unit ->
   canonical_event

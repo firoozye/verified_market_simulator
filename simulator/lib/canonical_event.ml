@@ -13,6 +13,7 @@ type capability_matrix = {
 }
 
 type canonical_event = {
+  schema_version : string;
   event_id : int64;
   exchange_time_ns : int64;
   receive_time_ns : int64;
@@ -22,6 +23,7 @@ type canonical_event = {
   size : Models.Size.t;
   order_id : Models.OrderId.t option;
   capability : capability_level;
+  provenance : Provenance.provenance_record;
 }
 
 let default_capability cap =
@@ -31,5 +33,5 @@ let default_capability cap =
   | L1 -> { has_order_ids = false; has_queue_priority = false; has_implied_liquidity = false; max_visible_depth = Some 1 }
   | TradeOnly | Derived -> { has_order_ids = false; has_queue_priority = false; has_implied_liquidity = false; max_visible_depth = None }
 
-let create_canonical_event ~event_id ~exchange_time_ns ~receive_time_ns ~symbol ~event_type ~price ~size ~order_id ~capability =
-  { event_id; exchange_time_ns; receive_time_ns; symbol; event_type; price; size; order_id; capability }
+let create_canonical_event ?(schema_version="1.0.0") ~event_id ~exchange_time_ns ~receive_time_ns ~symbol ~event_type ~price ~size ~order_id ~capability ~provenance () =
+  { schema_version; event_id; exchange_time_ns; receive_time_ns; symbol; event_type; price; size; order_id; capability; provenance }
