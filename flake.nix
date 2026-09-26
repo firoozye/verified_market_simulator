@@ -39,6 +39,8 @@
             ocamlPackages.ocaml-lsp
             ocamlPackages.findlib
             ocamlPackages.yojson
+            ocamlPackages.js_of_ocaml
+            ocamlPackages.js_of_ocaml-ppx
             coq
             coqPackages.stdlib
             coqPackages.coq-lsp
