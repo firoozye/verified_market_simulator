@@ -18,7 +18,7 @@ jobs:
 
       - name: Compile Engine & Verify Rocq Proofs
         run: |
-          nix develop --command bash -c "dune build"
+          nix develop --command bash -c "dune build --profile release"
 
       - name: Run Coq Proof Checker & Extract Log
         run: |
