@@ -37,14 +37,22 @@ def main():
     snapshot_asks = {}
     snapshot_bids = {}
 
+    start_time_ns = 0
     if str(orderbook_file).lower() != "none":
-        # Extract initial snapshot
-        with open(orderbook_file, "r") as f:
-            reader = csv.reader(f)
-            try:
-                row = next(reader)
-            except StopIteration:
-                print("Orderbook file is empty!")
+        with open(orderbook_file, "r") as f_ob, open(message_file, "r") as f_msg:
+            reader_ob = csv.reader(f_ob)
+            reader_msg = csv.reader(f_msg)
+            row = None
+            for r_ob, r_msg in zip(reader_ob, reader_msg):
+                num_asks = sum(1 for i in range(0, len(r_ob), 4) if int(r_ob[i]) > 0 and int(r_ob[i]) != 9999999999)
+                num_bids = sum(1 for i in range(2, len(r_ob), 4) if int(r_ob[i]) > 0 and int(r_ob[i]) != -9999999999)
+                time_ns = parse_time(r_msg[0])
+                if time_ns >= 34140_000_000_000 and num_asks >= 10 and num_bids >= 10:
+                    row = r_ob
+                    start_time_ns = time_ns
+                    break
+            if row is None:
+                print("Orderbook file contains no populated snapshots!")
                 sys.exit(1)
 
         # LOBSTER orderbook format: Ask Price 1, Ask Size 1, Bid Price 1,
@@ -77,6 +85,7 @@ def main():
 
     print(f"Initial Asks: {len(initial_book.asks)}")
     print(f"Initial Bids: {len(initial_book.bids)}")
+    print(f"Start Time NS: {start_time_ns}")
 
     print("Pass 2: Generating Binary Feed...")
 
@@ -85,6 +94,8 @@ def main():
             reader = csv.reader(f)
             for row in reader:
                 time_ns = parse_time(row[0])
+                if time_ns < start_time_ns:
+                    continue
                 if time_ns >= 57600_000_000_000:
                     break
                 event_type_raw = int(row[1])

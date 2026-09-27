@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 
@@ -19,25 +20,20 @@ def main():
         first_time = float(next(f).split(",")[0])
 
     preprocessor_orderbook = orderbook_file
-    if first_time < 34200.0:  # Before 9:30 AM
-        print("Detected pre-market start time. Initializing with empty orderbook.")
-        preprocessor_orderbook = "none"
 
     print(f"--- Running Preprocessor on {message_file} ---")
     try:
+        env = dict(os.environ)
+        env["PYTHONPATH"] = "."
         subprocess.run(
             [
-                "nix",
-                "develop",
-                "-c",
-                "env",
-                "PYTHONPATH=.",
-                "python",
+                sys.executable,
                 "src/preprocessor/main.py",
                 message_file,
                 preprocessor_orderbook,
                 "data/output_dense.bin",
             ],
+            env=env,
             check=True,
         )
     except subprocess.CalledProcessError:
@@ -48,9 +44,6 @@ def main():
     try:
         subprocess.run(
             [
-                "nix",
-                "develop",
-                "-c",
                 "dune",
                 "exec",
                 "simulator/bin/main.exe",
@@ -116,8 +109,8 @@ def main():
         ocaml_parts = ocaml_final.split(",")
         lobster_parts = lobster_final.split(",")
 
-        levels = 10
-        print(f"\nDetailed Level Breakdown (Top {levels} Levels):")
+        levels = min(len(ocaml_parts) // 4, len(lobster_parts) // 4)
+        print(f"\nDetailed Level Breakdown ({levels} Levels):")
         for i in range(levels):
             base_idx = i * 4
             if base_idx + 3 < len(ocaml_parts) and base_idx + 3 < len(lobster_parts):
