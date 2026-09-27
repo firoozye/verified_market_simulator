@@ -8,4 +8,4 @@
  (name simulator_lib)
  (libraries unix yojson extracted_proofs extracted_queue simulator_models)
  (foreign_stubs (language c) (names affinity))
- (modules algo_book execution_book io market_book order_book trader portfolio_coordinator affinity backtest_utils feed_handler execution_gateway mm_utils exec_utils simulated_harness mean_reversion_strategy fast_quoter subprocess_harness slow_signal backtest_recorder canonical_event quality_report provenance replay_manifest preprocessor))
+ (modules algo_book execution_book io market_book order_book trader portfolio_coordinator affinity backtest_utils feed_handler execution_gateway mm_utils exec_utils simulated_harness mean_reversion_strategy fast_quoter subprocess_harness slow_signal backtest_recorder canonical_event quality_report provenance replay_manifest preprocessor reference_engine))

@@ -5,3 +5,7 @@
 (test
  (name test_adapter_conformance)
  (libraries unix bigarray yojson simulator_models simulator_lib))
+
+(test
+ (name test_reference_differential)
+ (libraries unix bigarray yojson simulator_models simulator_lib))
