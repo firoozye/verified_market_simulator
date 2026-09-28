@@ -2,7 +2,7 @@
  (name proofs)
  (package simulator)
  (flags -w -deprecated-from-Coq -w -deprecated-syntactic-definition-since-8.20 -w -deprecated-since-8.20)
- (modules Models SizeAugmentedQueue MarketBook SizeAugmentedQueueProofs Provenance))
+ (modules Models SizeAugmentedQueue MarketBook SizeAugmentedQueueProofs Provenance Assumptions))
 
 (rule
  (targets size_augmented_queue.ml market_book_extracted.ml provenance_extracted.ml)

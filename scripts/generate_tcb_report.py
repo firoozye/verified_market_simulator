@@ -32,34 +32,38 @@ def generate_tcb_report(output_path="data/tcb_coverage_report.json"):
                         "name": "process_message_valid",
                         "coq_module": "MarketBook.v",
                         "extracted_function": "MarketBook.process_message",
-                        "description": "Preservation of ValidBook global level and queue invariants across all LOBSTER message types (Submit, Cancel, Delete, ExecuteVisible, ExecuteHidden)."
+                        "axioms_used": [],
+                        "description": "Preservation of ValidBook global level and queue invariants across all LOBSTER message types (Submit, Cancel, Delete, ExecuteVisible, ExecuteHidden) given ValidMessage."
                     },
                     {
                         "name": "reduce_liquidity_valid",
                         "coq_module": "MarketBook.v",
                         "extracted_function": "MarketBook.reduce_liquidity",
+                        "axioms_used": [],
                         "description": "Global book structural consistency preservation under liquidity reduction operations."
                     },
                     {
                         "name": "tree_enqueue_equiv",
                         "coq_module": "SizeAugmentedQueueProofs.v",
                         "extracted_function": "SizeAugmentedQueue.enqueue",
+                        "axioms_used": [],
                         "description": "Homomorphism between O(log n) Size-Augmented AVL tree enqueues and abstract list-based FIFO queues."
                     },
                     {
                         "name": "tree_cancel_equiv",
                         "coq_module": "SizeAugmentedQueueProofs.v",
                         "extracted_function": "SizeAugmentedQueue.cancel",
+                        "axioms_used": [
+                            "queue_rev_list_go_update_size (admitted structural tree sub-lemma)",
+                            "queue_rev_list_go_delete (admitted structural tree sub-lemma)"
+                        ],
                         "description": "Homomorphism of order cancellation and size reduction between tree and list models."
-                    },
-                    {
-                        "name": "provenance_integrity_valid",
-                        "coq_module": "Provenance.v",
-                        "extracted_function": "Provenance.validate_record",
-                        "description": "Inductive integrity check ensuring every event carries valid, non-null lineage provenance metadata."
                     }
                 ],
-                "axioms_used": []
+                "admitted_sub_lemmas": [
+                    "proofs.SizeAugmentedQueueProofs.queue_rev_list_go_update_size",
+                    "proofs.SizeAugmentedQueueProofs.queue_rev_list_go_delete"
+                ]
             },
             "strategy_a_extracted_mappings": [
                 {

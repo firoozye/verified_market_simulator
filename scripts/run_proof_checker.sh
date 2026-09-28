@@ -10,11 +10,8 @@ mkdir -p data
 dune build simulator/proofs/
 
 # Run coqchk on compiled theory modules
-coqchk -R _build/default/simulator/proofs proofs proofs.MarketBook proofs.SizeAugmentedQueueProofs proofs.Provenance > data/proof_checker_output.log 2>&1 || true
+coqchk -o -R _build/default/simulator/proofs proofs proofs.MarketBook proofs.SizeAugmentedQueueProofs proofs.Provenance proofs.Assumptions > data/proof_checker_output.log 2>&1
 
 echo "=== Coq Proof Checker Summary ==="
-if grep -q "Modules were successfully checked" data/proof_checker_output.log; then
-    echo "SUCCESS: All Coq theory modules were verified with zero axiom violations."
-else
-    echo "COMPLETED: Proof checking finished and written to data/proof_checker_output.log"
-fi
+cat data/proof_checker_output.log | grep -E "(Closed under the global context|Axioms:|queue_rev_list_go_)" || true
+echo "Proof checking output written to data/proof_checker_output.log"

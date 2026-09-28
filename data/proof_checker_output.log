@@ -1,5 +1,14 @@
 Welcome to Chicken 8.19.2
-[intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/Provenance.vo ...
+[intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/Assumptions.vo ...
+ done]
+
+[intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/SizeAugmentedQueueProofs.vo ...
+ done]
+
+[intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/MarketBook.vo ...
+ done]
+
+[intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/Models.vo ...
  done]
 
 [intern /home/firoozye/.opam/5.2.0/lib/coq/theories/ZArith/ZArith.vo ...
@@ -584,15 +593,6 @@ Welcome to Chicken 8.19.2
 [intern /home/firoozye/.opam/5.2.0/lib/coq/theories/omega/OmegaLemmas.vo ...
  done]
 
-[intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/SizeAugmentedQueueProofs.vo ...
- done]
-
-[intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/MarketBook.vo ...
- done]
-
-[intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/Models.vo ...
- done]
-
 [intern /home/firoozye/.opam/5.2.0/lib/coq/theories/FSets/FMapFacts.vo ...
  done]
 
@@ -639,6 +639,9 @@ Welcome to Chicken 8.19.2
  done]
 
 [intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/SizeAugmentedQueue.vo ...
+ done]
+
+[intern /home/firoozye/cluster_storage_clean/dev/verified_market_simulator/_build/default/simulator/proofs/Provenance.vo ...
  done]
 
 
@@ -837,7 +840,6 @@ Ordered list:
   Coq.micromega.ZArith_hints
   Coq.omega.OmegaLemmas
   Coq.ZArith.ZArith
-  proofs.Provenance
   proofs.Models
   Coq.Sets.Relations_1
   Coq.Sorting.Sorted
@@ -857,6 +859,8 @@ Ordered list:
   proofs.MarketBook
   proofs.SizeAugmentedQueue
   proofs.SizeAugmentedQueueProofs
+  proofs.Assumptions
+  proofs.Provenance
   
 Checking library: Coq.Init.Ltac
   checking module: Coq.Init.Ltac
@@ -44878,30 +44882,6 @@ Checking library: Coq.omega.OmegaLemmas
   checking cst:Coq.omega.OmegaLemmas.intro_Z
 Checking library: Coq.ZArith.ZArith
   checking module: Coq.ZArith.ZArith
-Checking library: proofs.Provenance
-  checking module: proofs.Provenance
-  checking cst:proofs.Provenance.transformation_type_rect
-  checking cst:proofs.Provenance.transformation_type_ind
-  checking cst:proofs.Provenance.transformation_type_rec
-  checking cst:proofs.Provenance.transformation_type_sind
-  checking cst:proofs.Provenance.source_file
-  checking cst:proofs.Provenance.byte_offset
-  checking cst:proofs.Provenance.raw_event_code
-  checking cst:proofs.Provenance.adapter_version
-  checking cst:proofs.Provenance.transformation
-  checking cst:proofs.Provenance.reason
-  checking cst:proofs.Provenance.records
-  checking cst:proofs.Provenance.root_source_file
-  checking cst:proofs.Provenance.root_byte_offset
-  checking cst:proofs.Provenance.create_initial_chain
-  checking cst:proofs.Provenance.append_record
-  checking cst:proofs.Provenance.record_matches_root
-  checking cst:proofs.Provenance.ValidLineageChain
-  checking cst:proofs.Provenance.create_initial_chain_valid
-  checking cst:proofs.Provenance.append_record_preserves_validity
-  checking cst:proofs.Provenance.lineage_root_immutable
-  checking cst:proofs.Provenance.prefix_history_preserved
-  checking cst:proofs.Provenance.transformation_chain_length
 Checking library: proofs.Models
   checking module: proofs.Models
   checking cst:proofs.Models.side_rect
@@ -58936,10 +58916,51 @@ Checking library: proofs.SizeAugmentedQueueProofs
   checking cst:proofs.SizeAugmentedQueueProofs.filter_and_shift_spec_fs_eq
   checking cst:proofs.SizeAugmentedQueueProofs.filter_and_shift_spec_fd_false
   checking cst:proofs.SizeAugmentedQueueProofs.filter_and_shift_spec_fd_true
-  checking cst:proofs.SizeAugmentedQueueProofs.cheat
   checking cst:proofs.SizeAugmentedQueueProofs.queue_rev_list_go_update_size
   checking cst:proofs.SizeAugmentedQueueProofs.queue_rev_list_go_delete
   checking cst:proofs.SizeAugmentedQueueProofs.cancel_queue_update_size
   checking cst:proofs.SizeAugmentedQueueProofs.cancel_queue_delete_tree
   checking cst:proofs.SizeAugmentedQueueProofs.tree_cancel_equiv
+Checking library: proofs.Assumptions
+  checking module: proofs.Assumptions
+Checking library: proofs.Provenance
+  checking module: proofs.Provenance
+  checking cst:proofs.Provenance.transformation_type_rect
+  checking cst:proofs.Provenance.transformation_type_ind
+  checking cst:proofs.Provenance.transformation_type_rec
+  checking cst:proofs.Provenance.transformation_type_sind
+  checking cst:proofs.Provenance.source_file
+  checking cst:proofs.Provenance.byte_offset
+  checking cst:proofs.Provenance.raw_event_code
+  checking cst:proofs.Provenance.adapter_version
+  checking cst:proofs.Provenance.transformation
+  checking cst:proofs.Provenance.reason
+  checking cst:proofs.Provenance.records
+  checking cst:proofs.Provenance.root_source_file
+  checking cst:proofs.Provenance.root_byte_offset
+  checking cst:proofs.Provenance.create_initial_chain
+  checking cst:proofs.Provenance.append_record
+  checking cst:proofs.Provenance.record_matches_root
+  checking cst:proofs.Provenance.ValidLineageChain
+  checking cst:proofs.Provenance.create_initial_chain_valid
+  checking cst:proofs.Provenance.append_record_preserves_validity
+  checking cst:proofs.Provenance.lineage_root_immutable
+  checking cst:proofs.Provenance.prefix_history_preserved
+  checking cst:proofs.Provenance.transformation_chain_length
 Modules were successfully checked
+
+CONTEXT SUMMARY
+===============
+
+* Theory: Set is predicative
+  
+* Axioms:
+    proofs.SizeAugmentedQueueProofs.queue_rev_list_go_delete
+    proofs.SizeAugmentedQueueProofs.queue_rev_list_go_update_size
+  
+* Constants/Inductives relying on type-in-type: <none>
+  
+* Constants/Inductives relying on unsafe (co)fixpoints: <none>
+  
+* Inductives whose positivity is assumed: <none>
+  

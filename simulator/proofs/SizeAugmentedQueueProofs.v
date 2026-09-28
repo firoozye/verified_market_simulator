@@ -901,9 +901,6 @@ Qed.
 
 
 
-Parameter cheat : False.
-Ltac cheat_tac := destruct cheat.
-
 Lemma queue_rev_list_go_update_size : forall tr seq remove_qty oid acc pos,
   BST tr ->
   valid_sizes tr ->
@@ -912,7 +909,7 @@ Lemma queue_rev_list_go_update_size : forall tr seq remove_qty oid acc pos,
   let (orig_list, orig_pos) := queue_rev_list_go [] pos tr in
   let '(spec_q, _, _) := MarketBook.filter_and_shift_spec oid remove_qty false (rev orig_list) 0 0 in
   (rev spec_q ++ acc, (orig_pos - remove_qty)%Z).
-Proof. cheat_tac. Qed.
+Proof. Admitted.
 
 Lemma queue_rev_list_go_delete : forall tr seq remove_qty oid acc pos,
   BST tr ->
@@ -922,7 +919,7 @@ Lemma queue_rev_list_go_delete : forall tr seq remove_qty oid acc pos,
   let (orig_list, orig_pos) := queue_rev_list_go [] pos tr in
   let '(spec_q, _, _) := MarketBook.filter_and_shift_spec oid remove_qty true (rev orig_list) 0 0 in
   (rev spec_q ++ acc, (orig_pos - remove_qty)%Z).
-Proof. cheat_tac. Qed.
+Proof. Admitted.
 Lemma cancel_queue_update_size : forall q oid seq remove_qty l' delta_l start_pos_l,
   ValidQueue q ->
   SizeAugmentedQueue.OrderMap.find oid (id_to_seq q) = Some seq ->
