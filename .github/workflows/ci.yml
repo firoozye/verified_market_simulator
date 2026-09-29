@@ -20,6 +20,10 @@ jobs:
         run: |
           nix develop --command bash -c "dune build --profile release"
 
+      - name: Run OCaml Test Suites
+        run: |
+          nix develop --command bash -c "dune test --profile release"
+
       - name: Run Coq Proof Checker & Extract Log
         run: |
           nix develop --command bash -c "./scripts/run_proof_checker.sh"

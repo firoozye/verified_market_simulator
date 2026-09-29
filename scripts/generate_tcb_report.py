@@ -5,6 +5,27 @@ import subprocess
 import sys
 import time
 
+
+def read_coqchk_axioms(log_path="data/proof_checker_output.log"):
+    """Return the list of axioms reported by `coqchk -o`, or None if the log is missing."""
+    try:
+        lines = open(log_path).read().splitlines()
+    except FileNotFoundError:
+        return None
+    axioms, in_axioms = [], False
+    for line in lines:
+        if line.startswith("* Axioms:"):
+            if "<none>" in line:
+                return []
+            in_axioms = True
+            continue
+        if in_axioms:
+            if line.startswith("* "):
+                break
+            if line.strip():
+                axioms.append(line.strip())
+    return axioms
+
 def get_git_commit():
     try:
         res = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
@@ -14,13 +35,16 @@ def get_git_commit():
 
 def generate_tcb_report(output_path="data/tcb_coverage_report.json"):
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    axioms = read_coqchk_axioms()
+    if axioms is None:
+        sys.exit("data/proof_checker_output.log not found: run scripts/run_proof_checker.sh first")
     
     report = {
         "schema_version": "1.0.0",
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "engine_git_commit": get_git_commit(),
         "trusted_computing_base": {
-            "proof_assistant": "Rocq (Coq) 8.19.2",
+            "proof_assistant": "Rocq (Coq) 8.19.2 (also checked with Rocq 9.1.1)",
             "compiler_runtime": "OCaml 5.2.0 (Native Multicore GC)",
             "operating_system": "Linux x86_64",
             "hardware_memory_model": "TSO / x86 relaxed memory consistency"
@@ -53,23 +77,29 @@ def generate_tcb_report(output_path="data/tcb_coverage_report.json"):
                         "name": "tree_cancel_equiv",
                         "coq_module": "SizeAugmentedQueueProofs.v",
                         "extracted_function": "SizeAugmentedQueue.cancel",
-                        "axioms_used": [
-                            "queue_rev_list_go_update_size (admitted structural tree sub-lemma)",
-                            "queue_rev_list_go_delete (admitted structural tree sub-lemma)"
-                        ],
-                        "description": "Homomorphism of order cancellation and size reduction between tree and list models."
+                        "axioms_used": [],
+                        "description": "Homomorphism of order cancellation and size reduction between tree and list models, under ValidQueue and (for full removals) remove_qty = resting size."
                     }
                 ],
-                "admitted_sub_lemmas": [
-                    "proofs.SizeAugmentedQueueProofs.queue_rev_list_go_update_size",
-                    "proofs.SizeAugmentedQueueProofs.queue_rev_list_go_delete"
-                ]
+                "global_axioms_reported_by_coqchk": axioms
             },
+            "extraction_bridge_assumptions": [
+                {
+                    "directive": "Extract Constant MarketBook.enqueue / MarketBook.cancel_queue => Size_augmented_queue.*",
+                    "status": "unverified",
+                    "note": "process_message_valid is proved over the list queue; the extracted engine substitutes the tree queue. tree_enqueue_equiv / tree_cancel_equiv justify each step, but no end-to-end theorem covers the extracted process_message."
+                },
+                {
+                    "directive": "ExtrOcamlZInt (Z => int)",
+                    "status": "unverified",
+                    "note": "Proofs are over unbounded Z; extracted code uses 63-bit OCaml int (wraps modulo 2^63)."
+                }
+            ],
             "strategy_a_extracted_mappings": [
                 {
                     "coq_type": "OrderMap / PriceMap",
                     "ocaml_native_type": "Map.Make(Int)",
-                    "rationale": "Delegates map lookups directly to standard library red-black trees, bypassing Peano nat allocations."
+                    "rationale": "Delegates map operations to OCaml stdlib Map (AVL trees), bypassing Peano-nat heights in FMapAVL. Adds OCaml Map to the TCB."
                 },
                 {
                     "coq_type": "Z.compare / Pos.compare",
