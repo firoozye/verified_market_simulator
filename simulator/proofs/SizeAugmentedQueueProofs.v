@@ -1367,7 +1367,7 @@ Theorem tree_cancel_equiv : forall (q : queue_t) (oid remove_qty : Z) (is_full_r
   ValidQueue q ->
   (* A full removal must remove exactly the resting quantity (MarketBook always
      passes the order's size when is_full_remove = true). Without this the
-     theorem is false; see Falsify2.v in the audit. *)
+     theorem is false; see TreeCancelCounterexample.v. *)
   (is_full_remove = true -> forall seq,
      SizeAugmentedQueue.OrderMap.find oid (id_to_seq q) = Some seq ->
      tree_sz_at (q_tree q) seq = Some remove_qty) ->
