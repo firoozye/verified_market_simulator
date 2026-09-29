@@ -901,25 +901,355 @@ Qed.
 
 
 
+(* ================================================================== *)
+(* In-order flattening: replaces the two previously-admitted lemmas.    *)
+(* The original statements were FALSE (see refutations in the audit):  *)
+(*  - update_size needs the oid to be unique in the tree;               *)
+(*  - delete needs remove_qty to equal the deleted node's size.         *)
+(* ================================================================== *)
+
+Fixpoint flat (t : tree) : list (Z * Z * Z) :=
+  match t with
+  | Leaf => []
+  | Node _ k o s _ l r => flat l ++ [(k, o, s)] ++ flat r
+  end.
+
+Fixpoint posify (pos : Z) (l : list (Z * Z * Z)) : list (Z * Z) :=
+  match l with
+  | [] => []
+  | (_, o, s) :: t => (o, pos) :: posify (pos + s)%Z t
+  end.
+
+Fixpoint sumsz (l : list (Z * Z * Z)) : Z :=
+  match l with
+  | [] => 0%Z
+  | (_, _, s) :: t => (s + sumsz t)%Z
+  end.
+
+Fixpoint tree_sz_at (t : tree) (seq : Z) : option Z :=
+  match t with
+  | Leaf => None
+  | Node _ k _ s _ l r =>
+      if Z.eqb seq k then Some s
+      else if Z.ltb seq k then tree_sz_at l seq
+      else tree_sz_at r seq
+  end.
+
+Lemma sumsz_app : forall A B, sumsz (A ++ B) = (sumsz A + sumsz B)%Z.
+Proof. induction A as [|[[k o] s] A IH]; intros B; simpl; [lia|]. rewrite IH. lia. Qed.
+
+Lemma posify_app : forall A B pos,
+  posify pos (A ++ B) = posify pos A ++ posify (pos + sumsz A)%Z B.
+Proof.
+  induction A as [|[[k o] s] A IH]; intros B pos; simpl.
+  - rewrite Z.add_0_r. reflexivity.
+  - f_equal. rewrite IH. f_equal. f_equal. lia.
+Qed.
+
+Lemma posify_minus : forall B y r,
+  posify y B = map (fun '(o, p) => (o, (p - r)%Z)) (posify (y + r)%Z B).
+Proof.
+  induction B as [|[[k o] s] B IH]; intros y r; simpl; [reflexivity|].
+  f_equal; [f_equal; lia|].
+  rewrite (IH (y + s)%Z r). f_equal. f_equal. lia.
+Qed.
+
+Lemma posify_fst : forall L pos, map fst (posify pos L) = map (fun '(_, o, _) => o) L.
+Proof. induction L as [|[[k o] s] L IH]; intros pos; simpl; [reflexivity|]. f_equal. apply IH. Qed.
+
+Lemma go_flat : forall t acc pos,
+  queue_rev_list_go acc pos t = (rev (posify pos (flat t)) ++ acc, (pos + sumsz (flat t))%Z).
+Proof.
+  induction t as [|h k o s ss l IHl r IHr]; intros acc pos.
+  - simpl. f_equal. lia.
+  - simpl queue_rev_list_go. rewrite IHl. cbn beta iota. rewrite IHr.
+    simpl flat. rewrite posify_app. simpl posify. rewrite !sumsz_app. simpl sumsz.
+    rewrite rev_app_distr. simpl rev. f_equal.
+    + rewrite <- !app_assoc. simpl. reflexivity.
+    + lia.
+Qed.
+
+Lemma flat_make_node : forall k o s l r, flat (make_node k o s l r) = flat l ++ [(k, o, s)] ++ flat r.
+Proof. reflexivity. Qed.
+
+Lemma flat_balance : forall k o s l r, flat (balance k o s l r) = flat l ++ [(k, o, s)] ++ flat r.
+Proof.
+  intros k o s l r. unfold balance.
+  destruct (Z.gtb (height l) (height r + 2)).
+  - destruct l as [|hl lk lo ls lss ll lr]; [reflexivity|].
+    destruct (Z.geb (height ll) (height lr)).
+    + simpl; repeat (rewrite <- app_assoc; simpl); reflexivity.
+    + destruct lr as [|hlr lrk lro lrs lrss lrl lrr]; [reflexivity|].
+      simpl; repeat (rewrite <- app_assoc; simpl); reflexivity.
+  - destruct (Z.gtb (height r) (height l + 2)); [|reflexivity].
+    destruct r as [|hr rk ro rs rss rl rr]; [reflexivity|].
+    destruct (Z.geb (height rr) (height rl)).
+    + simpl; repeat (rewrite <- app_assoc; simpl); reflexivity.
+    + destruct rl as [|hrl rlk rlo rls rlss rll rlr]; [reflexivity|].
+      simpl; repeat (rewrite <- app_assoc; simpl); reflexivity.
+Qed.
+
+Lemma ForallTree_flat : forall P t, ForallTree P t -> forall k o s, In (k, o, s) (flat t) -> P k o s.
+Proof.
+  intros P t H. induction H; intros k' o' s' Hin; simpl in Hin; [contradiction|].
+  apply in_app_or in Hin. destruct Hin as [Hin|[Heq|Hin]]; eauto.
+  inversion Heq; subst; auto.
+Qed.
+
+Lemma map_id_keys : forall (f : Z * Z * Z -> Z * Z * Z) L,
+  (forall x, In x L -> f x = x) -> map f L = L.
+Proof. induction L; intros H; simpl; [reflexivity|]. rewrite H by (left; auto). f_equal. apply IHL. intros; apply H; right; auto. Qed.
+
+Lemma filter_id_keys : forall (f : Z * Z * Z -> bool) L,
+  (forall x, In x L -> f x = true) -> filter f L = L.
+Proof. induction L; intros H; simpl; [reflexivity|]. rewrite H by (left; auto). f_equal. apply IHL. intros; apply H; right; auto. Qed.
+
+Definition upd_key (seq rq : Z) : Z * Z * Z -> Z * Z * Z :=
+  fun '(k, o, s) => if Z.eqb k seq then (k, o, (s - rq)%Z) else (k, o, s).
+
+Definition keep_key (seq : Z) : Z * Z * Z -> bool :=
+  fun '(k, _, _) => negb (Z.eqb k seq).
+
+Ltac keys_ne H :=
+  let k' := fresh "k" in let o' := fresh "o" in let s' := fresh "s" in let Hin := fresh "Hin" in
+  intros [[k' o'] s'] Hin; specialize (H _ _ _ Hin); cbn beta in H; simpl;
+  match goal with |- context[Z.eqb ?a ?b] => destruct (Z.eqb_spec a b); [lia|reflexivity] end.
+
+Lemma flat_update : forall t seq rq, BST t ->
+  flat (update_size_tree t seq rq) = map (upd_key seq rq) (flat t).
+Proof.
+  induction t as [|h k o s ss l IHl r IHr]; intros seq rq Hbst; [reflexivity|].
+  simpl in Hbst. destruct Hbst as [Hl [Hr [Hbl Hbr]]].
+  assert (HL := ForallTree_flat _ _ Hl). assert (HR := ForallTree_flat _ _ Hr).
+  simpl update_size_tree. simpl flat. rewrite !map_app. cbn [map].
+  destruct (Z.ltb_spec seq k).
+  - rewrite flat_balance, IHl by auto.
+    rewrite (map_id_keys (upd_key seq rq) (flat r)) by keys_ne HR.
+    simpl. destruct (Z.eqb_spec k seq); [lia|reflexivity].
+  - destruct (Z.gtb_spec seq k).
+    + rewrite flat_balance, IHr by auto.
+      rewrite (map_id_keys (upd_key seq rq) (flat l)) by keys_ne HL.
+      simpl. destruct (Z.eqb_spec k seq); [lia|reflexivity].
+    + assert (k = seq) by lia. subst k. rewrite flat_make_node.
+      rewrite (map_id_keys (upd_key seq rq) (flat l)) by keys_ne HL.
+      rewrite (map_id_keys (upd_key seq rq) (flat r)) by keys_ne HR.
+      simpl. rewrite Z.eqb_refl. reflexivity.
+Qed.
+
+Lemma flat_remove_min : forall t, t <> Leaf ->
+  flat t = min_node t :: flat (remove_min t).
+Proof.
+  induction t as [|h k o s ss l IHl r IHr]; intros Hne; [congruence|].
+  destruct l as [|hl lk lo ls lss ll lr].
+  - reflexivity.
+  - change (min_node (Node h k o s ss (Node hl lk lo ls lss ll lr) r))
+      with (min_node (Node hl lk lo ls lss ll lr)).
+    change (remove_min (Node h k o s ss (Node hl lk lo ls lss ll lr) r))
+      with (balance k o s (remove_min (Node hl lk lo ls lss ll lr)) r).
+    rewrite flat_balance. change (flat (Node h k o s ss (Node hl lk lo ls lss ll lr) r))
+      with (flat (Node hl lk lo ls lss ll lr) ++ [(k, o, s)] ++ flat r).
+    rewrite IHl by congruence. reflexivity.
+Qed.
+
+Lemma flat_delete : forall t seq, BST t ->
+  flat (delete_tree t seq) = filter (keep_key seq) (flat t).
+Proof.
+  induction t as [|h k o s ss l IHl r IHr]; intros seq Hbst; [reflexivity|].
+  simpl in Hbst. destruct Hbst as [Hl [Hr [Hbl Hbr]]].
+  assert (HL := ForallTree_flat _ _ Hl). assert (HR := ForallTree_flat _ _ Hr).
+  simpl delete_tree. simpl flat. rewrite !filter_app. cbn [filter].
+  destruct (Z.ltb_spec seq k).
+  - rewrite flat_balance, IHl by auto.
+    rewrite (filter_id_keys (keep_key seq) (flat r)) by keys_ne HR.
+    simpl. destruct (Z.eqb_spec k seq); [lia|reflexivity].
+  - destruct (Z.gtb_spec seq k).
+    + rewrite flat_balance, IHr by auto.
+      rewrite (filter_id_keys (keep_key seq) (flat l)) by keys_ne HL.
+      simpl. destruct (Z.eqb_spec k seq); [lia|reflexivity].
+    + assert (k = seq) by lia. subst k.
+      rewrite (filter_id_keys (keep_key seq) (flat l)) by keys_ne HL.
+      rewrite (filter_id_keys (keep_key seq) (flat r)) by keys_ne HR.
+      simpl. rewrite Z.eqb_refl. simpl.
+      destruct l as [|hl lk lo ls lss ll lr]; destruct r as [|hr rk ro rs rss rl rr];
+        try reflexivity; try (simpl; rewrite ?app_nil_r; reflexivity).
+      remember (Node hr rk ro rs rss rl rr) as rn.
+      assert (Hrn: rn <> Leaf) by (subst; congruence).
+      destruct (min_node rn) as [[mk mo] ms] eqn:Hmin.
+      rewrite flat_balance. rewrite (flat_remove_min rn Hrn), Hmin. reflexivity.
+Qed.
+
+Lemma in_flat_oid_at : forall t k o s, BST t -> In (k, o, s) (flat t) -> tree_oid_at t k o = true.
+Proof.
+  induction t as [|h key oid sz ss l IHl r IHr]; intros k o s Hbst Hin; simpl in Hin; [contradiction|].
+  simpl in Hbst. destruct Hbst as [Hl [Hr [Hbl Hbr]]].
+  assert (HL := ForallTree_flat _ _ Hl). assert (HR := ForallTree_flat _ _ Hr).
+  simpl. apply in_app_or in Hin. destruct Hin as [Hin|[Heq|Hin]].
+  - specialize (HL _ _ _ Hin). simpl in HL.
+    replace (Z.eqb k key) with false by (symmetry; apply Z.eqb_neq; lia).
+    replace (Z.ltb k key) with true by (symmetry; apply Z.ltb_lt; lia). eauto.
+  - inversion Heq; subst. rewrite !Z.eqb_refl. reflexivity.
+  - specialize (HR _ _ _ Hin). simpl in HR.
+    replace (Z.eqb k key) with false by (symmetry; apply Z.eqb_neq; lia).
+    replace (Z.ltb k key) with false by (symmetry; apply Z.ltb_ge; lia). eauto.
+Qed.
+
+Lemma flat_decompose : forall t seq oid, BST t -> tree_oid_at t seq oid = true ->
+  exists A s B, flat t = A ++ (seq, oid, s) :: B /\
+    (forall k o s', In (k, o, s') A -> (k < seq)%Z) /\
+    (forall k o s', In (k, o, s') B -> (k > seq)%Z) /\
+    tree_sz_at t seq = Some s.
+Proof.
+  induction t as [|h key o sz ss l IHl r IHr]; intros seq oid Hbst Hat; [discriminate|].
+  simpl in Hbst. destruct Hbst as [Hl [Hr [Hbl Hbr]]].
+  assert (HL := ForallTree_flat _ _ Hl). assert (HR := ForallTree_flat _ _ Hr).
+  simpl in Hat. simpl flat. simpl tree_sz_at.
+  destruct (Z.eqb_spec seq key) as [Heq|Hne].
+  - subst key. apply Z.eqb_eq in Hat. subst o.
+    exists (flat l), sz, (flat r).
+    split; [reflexivity|]. split; [|split].
+    + intros k o' s' Hin. exact (HL _ _ _ Hin).
+    + intros k o' s' Hin. exact (HR _ _ _ Hin).
+    + reflexivity.
+  - destruct (Z.ltb_spec seq key) as [Hlt|Hge].
+    + destruct (IHl seq oid Hbl Hat) as [A [s [B [Hf [HA [HB Hsz]]]]]].
+      exists A, s, (B ++ (key, o, sz) :: flat r).
+      split; [rewrite Hf, <- app_assoc; reflexivity|]. split; [exact HA|]. split; [|exact Hsz].
+      intros k o' s' Hin. apply in_app_or in Hin. destruct Hin as [Hin|[Heq|Hin]].
+      * exact (HB _ _ _ Hin).
+      * inversion Heq; subst; lia.
+      * specialize (HR _ _ _ Hin). cbn beta in HR. lia.
+    + destruct (IHr seq oid Hbr Hat) as [A [s [B [Hf [HA [HB Hsz]]]]]].
+      exists (flat l ++ (key, o, sz) :: A), s, B.
+      split; [rewrite Hf, <- app_assoc; reflexivity|]. split; [|split; [exact HB|exact Hsz]].
+      intros k o' s' Hin. apply in_app_or in Hin. destruct Hin as [Hin|[Heq|Hin]].
+      * specialize (HL _ _ _ Hin). cbn beta in HL. lia.
+      * inversion Heq; subst; lia.
+      * exact (HA _ _ _ Hin).
+Qed.
+
+Lemma fss_app_gen : forall L1 L2 oid rq full delta start_pos,
+  ~ In oid (map fst L1) ->
+  MarketBook.filter_and_shift_spec oid rq full (L1 ++ L2) delta start_pos =
+  let '(l2', fd, fs) := MarketBook.filter_and_shift_spec oid rq full L2 delta start_pos in
+  (map (fun '(o, p) => (o, (p + delta)%Z)) L1 ++ l2', fd, fs).
+Proof.
+  induction L1; intros L2 oid rq full delta start_pos Hnot.
+  - simpl. destruct (MarketBook.filter_and_shift_spec oid rq full L2 delta start_pos) as [[? ?] ?]. reflexivity.
+  - destruct a as [o p]. simpl in *.
+    replace (Z.eqb o oid) with false by (symmetry; apply Z.eqb_neq; intro; apply Hnot; left; auto).
+    rewrite IHL1 by auto.
+    destruct (MarketBook.filter_and_shift_spec oid rq full L2 delta start_pos) as [[? ?] ?]. reflexivity.
+Qed.
+
+Lemma fss_tail_gen : forall L2 oid rq full delta tp,
+  ~ In oid (map fst L2) ->
+  MarketBook.filter_and_shift_spec oid rq full L2 delta tp =
+  (map (fun '(o, p) => (o, (p + delta)%Z)) L2, delta, tp).
+Proof.
+  induction L2; intros oid rq full delta tp Hnot; [reflexivity|].
+  destruct a as [o p]. simpl in *.
+  replace (Z.eqb o oid) with false by (symmetry; apply Z.eqb_neq; intro; apply Hnot; left; auto).
+  rewrite IHL2 by auto. reflexivity.
+Qed.
+
+Lemma fss_split_gen : forall L1 L2 oid rq full tp,
+  ~ In oid (map fst L1) -> ~ In oid (map fst L2) ->
+  MarketBook.filter_and_shift_spec oid rq full (L1 ++ (oid, tp) :: L2) 0 0 =
+  (L1 ++ (if full then [] else [(oid, tp)]) ++ map (fun '(o, p) => (o, (p - rq)%Z)) L2, (- rq)%Z, tp).
+Proof.
+  intros L1 L2 oid rq full tp H1 H2.
+  rewrite fss_app_gen by auto. simpl. rewrite Z.eqb_refl.
+  rewrite fss_tail_gen by auto.
+  assert (Hm0 : map (fun '(o, p) => (o, (p + 0)%Z)) L1 = L1).
+  { rewrite <- map_id. apply map_ext. intros [o p]. f_equal; lia. }
+  assert (Hm : map (fun '(o, p) => (o, (p + - rq)%Z)) L2 = map (fun '(o, p) => (o, (p - rq)%Z)) L2).
+  { apply map_ext. intros [o p]. f_equal; lia. }
+  rewrite Hm0, Hm. destruct full; reflexivity.
+Qed.
+
+(* Shared setup: decompose the traversal around the unique target. *)
+Lemma target_split : forall tr seq oid pos,
+  BST tr -> tree_oid_at tr seq oid = true ->
+  (forall seq', tree_oid_at tr seq' oid = true -> seq' = seq) ->
+  exists A s B,
+    flat tr = A ++ (seq, oid, s) :: B /\
+    tree_sz_at tr seq = Some s /\
+    (forall k o s', In (k, o, s') A -> (k < seq)%Z) /\
+    (forall k o s', In (k, o, s') B -> (k > seq)%Z) /\
+    ~ In oid (map fst (posify pos A)) /\
+    (forall p, ~ In oid (map fst (posify p B))).
+Proof.
+  intros tr seq oid pos Hbst Hat Huniq.
+  destruct (flat_decompose tr seq oid Hbst Hat) as [A [s [B [Hf [HA [HB Hsz]]]]]].
+  exists A, s, B. repeat split; auto.
+  - rewrite posify_fst. intro Hin. apply in_map_iff in Hin. destruct Hin as [[[k o] s'] [Ho Hin]]. simpl in Ho. subst o.
+    assert (Hk := HA _ _ _ Hin).
+    assert (Hat' : tree_oid_at tr k oid = true).
+    { apply (in_flat_oid_at tr k oid s' Hbst). rewrite Hf. apply in_or_app. left. exact Hin. }
+    specialize (Huniq _ Hat'). lia.
+  - intros p. rewrite posify_fst. intro Hin. apply in_map_iff in Hin. destruct Hin as [[[k o] s'] [Ho Hin]]. simpl in Ho. subst o.
+    assert (Hk := HB _ _ _ Hin).
+    assert (Hat' : tree_oid_at tr k oid = true).
+    { apply (in_flat_oid_at tr k oid s' Hbst). rewrite Hf. apply in_or_app. right. right. exact Hin. }
+    specialize (Huniq _ Hat'). lia.
+Qed.
+
 Lemma queue_rev_list_go_update_size : forall tr seq remove_qty oid acc pos,
   BST tr ->
   valid_sizes tr ->
   tree_oid_at tr seq oid = true ->
+  (forall seq', tree_oid_at tr seq' oid = true -> seq' = seq) ->
   queue_rev_list_go acc pos (update_size_tree tr seq remove_qty) =
   let (orig_list, orig_pos) := queue_rev_list_go [] pos tr in
   let '(spec_q, _, _) := MarketBook.filter_and_shift_spec oid remove_qty false (rev orig_list) 0 0 in
   (rev spec_q ++ acc, (orig_pos - remove_qty)%Z).
-Proof. Admitted.
+Proof.
+  intros tr seq rq oid acc pos Hbst _ Hat Huniq.
+  destruct (target_split tr seq oid pos Hbst Hat Huniq) as [A [s [B [Hf [_ [HA [HB [HnA HnB]]]]]]]].
+  rewrite !go_flat. rewrite flat_update by auto. rewrite Hf.
+  rewrite app_nil_r, rev_involutive.
+  rewrite posify_app. simpl posify.
+  rewrite fss_split_gen by auto.
+  rewrite map_app. simpl map. rewrite Z.eqb_refl.
+  rewrite (map_id_keys _ A) by keys_ne HA.
+  rewrite (map_id_keys _ B) by keys_ne HB.
+  rewrite posify_app. simpl posify. rewrite !sumsz_app. simpl sumsz.
+  f_equal.
+  - f_equal. f_equal. f_equal. f_equal. simpl. f_equal.
+    rewrite (posify_minus B (pos + sumsz A + (s - rq))%Z rq).
+    replace (pos + sumsz A + (s - rq) + rq)%Z with (pos + sumsz A + s)%Z by lia. reflexivity.
+  - lia.
+Qed.
 
 Lemma queue_rev_list_go_delete : forall tr seq remove_qty oid acc pos,
   BST tr ->
   valid_sizes tr ->
   tree_oid_at tr seq oid = true ->
+  (forall seq', tree_oid_at tr seq' oid = true -> seq' = seq) ->
+  tree_sz_at tr seq = Some remove_qty ->
   queue_rev_list_go acc pos (delete_tree tr seq) =
   let (orig_list, orig_pos) := queue_rev_list_go [] pos tr in
   let '(spec_q, _, _) := MarketBook.filter_and_shift_spec oid remove_qty true (rev orig_list) 0 0 in
   (rev spec_q ++ acc, (orig_pos - remove_qty)%Z).
-Proof. Admitted.
+Proof.
+  intros tr seq rq oid acc pos Hbst _ Hat Huniq Hsz.
+  destruct (target_split tr seq oid pos Hbst Hat Huniq) as [A [s [B [Hf [Hs [HA [HB [HnA HnB]]]]]]]].
+  rewrite Hsz in Hs. inversion Hs; subst s.
+  rewrite !go_flat. rewrite flat_delete by auto. rewrite Hf.
+  rewrite app_nil_r, rev_involutive.
+  rewrite posify_app. simpl posify.
+  rewrite fss_split_gen by auto.
+  rewrite filter_app. simpl filter. rewrite Z.eqb_refl. simpl.
+  rewrite (filter_id_keys _ A) by keys_ne HA.
+  rewrite (filter_id_keys _ B) by keys_ne HB.
+  rewrite posify_app. rewrite !sumsz_app. simpl sumsz.
+  f_equal.
+  - f_equal. f_equal. f_equal. simpl.
+    rewrite (posify_minus B (pos + sumsz A)%Z rq).
+    replace (pos + sumsz A + rq)%Z with (pos + sumsz A + rq)%Z by lia. reflexivity.
+  - lia.
+Qed.
+
 Lemma cancel_queue_update_size : forall q oid seq remove_qty l' delta_l start_pos_l,
   ValidQueue q ->
   SizeAugmentedQueue.OrderMap.find oid (id_to_seq q) = Some seq ->
@@ -932,7 +1262,9 @@ Proof.
   destruct Hvalid as [Hbst [Hvalid_sizes [Hnext Hmap]]].
   assert (Hoid: tree_oid_at (q_tree q) seq oid = true) by (apply Hmap; exact Hfind).
   unfold queue_rev_list in *. simpl.
-  pose proof (queue_rev_list_go_update_size (q_tree q) seq remove_qty oid [] 0%Z Hbst Hvalid_sizes Hoid) as Hgo.
+  assert (Huniq: forall seq', tree_oid_at (q_tree q) seq' oid = true -> seq' = seq).
+  { intros seq' H'. apply Hmap in H'. rewrite Hfind in H'. congruence. }
+  pose proof (queue_rev_list_go_update_size (q_tree q) seq remove_qty oid [] 0%Z Hbst Hvalid_sizes Hoid Huniq) as Hgo.
   unfold MarketBook.cancel_queue in Hcancel.
   rewrite MarketBook.filter_and_shift_equiv in Hcancel.
   destruct (queue_rev_list_go [] 0%Z (q_tree q)) as [orig_list orig_pos] eqn:Horig.
@@ -977,16 +1309,19 @@ Qed.
 Lemma cancel_queue_delete_tree : forall q oid seq remove_qty l' delta_l start_pos_l,
   ValidQueue q ->
   SizeAugmentedQueue.OrderMap.find oid (id_to_seq q) = Some seq ->
+  tree_sz_at (q_tree q) seq = Some remove_qty ->
   MarketBook.cancel_queue oid remove_qty true (queue_rev_list q) = ((l', delta_l), start_pos_l) ->
   queue_rev_list {| q_tree := delete_tree (q_tree q) seq; id_to_seq := SizeAugmentedQueue.OrderMap.remove oid (id_to_seq q); next_seq := next_seq q |} = l' /\
   Z.opp remove_qty = delta_l /\
   start_pos_l = get_position_tree (q_tree q) seq.
 Proof.
-  intros q oid seq remove_qty l' delta_l start_pos_l Hvalid Hfind Hcancel.
+  intros q oid seq remove_qty l' delta_l start_pos_l Hvalid Hfind Hsz Hcancel.
   destruct Hvalid as [Hbst [Hvalid_sizes [Hnext Hmap]]].
   assert (Hoid: tree_oid_at (q_tree q) seq oid = true) by (apply Hmap; exact Hfind).
+  assert (Huniq: forall seq', tree_oid_at (q_tree q) seq' oid = true -> seq' = seq).
+  { intros seq' H'. apply Hmap in H'. rewrite Hfind in H'. congruence. }
   unfold queue_rev_list in *. simpl.
-  pose proof (queue_rev_list_go_delete (q_tree q) seq remove_qty oid [] 0%Z Hbst Hvalid_sizes Hoid) as Hgo.
+  pose proof (queue_rev_list_go_delete (q_tree q) seq remove_qty oid [] 0%Z Hbst Hvalid_sizes Hoid Huniq Hsz) as Hgo.
   unfold MarketBook.cancel_queue in Hcancel.
   rewrite MarketBook.filter_and_shift_equiv in Hcancel.
   destruct (queue_rev_list_go [] 0%Z (q_tree q)) as [orig_list orig_pos] eqn:Horig.
@@ -1030,18 +1365,24 @@ Qed.
 
 Theorem tree_cancel_equiv : forall (q : queue_t) (oid remove_qty : Z) (is_full_remove : bool),
   ValidQueue q ->
+  (* A full removal must remove exactly the resting quantity (MarketBook always
+     passes the order's size when is_full_remove = true). Without this the
+     theorem is false; see Falsify2.v in the audit. *)
+  (is_full_remove = true -> forall seq,
+     SizeAugmentedQueue.OrderMap.find oid (id_to_seq q) = Some seq ->
+     tree_sz_at (q_tree q) seq = Some remove_qty) ->
   let '(q', delta, start_pos) := SizeAugmentedQueue.cancel oid remove_qty is_full_remove q in
   let '(l', delta_l, start_pos_l) := MarketBook.cancel_queue oid remove_qty is_full_remove (queue_rev_list q) in
   queue_rev_list q' = l' /\ delta = delta_l /\ start_pos = start_pos_l.
 Proof.
-  intros q oid remove_qty is_full_remove Hvalid.
+  intros q oid remove_qty is_full_remove Hvalid Hfull_sz.
   destruct (SizeAugmentedQueue.cancel oid remove_qty is_full_remove q) as [[q' delta] start_pos] eqn:Hcancel_tree.
   (* Case split on whether oid is in the id_to_seq map *)
   destruct (SizeAugmentedQueue.OrderMap.find oid (id_to_seq q)) as [seq|] eqn:Hfind.
   - (* oid found with sequence seq *)
     destruct (MarketBook.cancel_queue oid remove_qty is_full_remove (queue_rev_list q)) as [[l' delta_l] start_pos_l] eqn:Hcancel.
     destruct is_full_remove.
-    + pose proof (cancel_queue_delete_tree q oid seq remove_qty l' delta_l start_pos_l Hvalid Hfind Hcancel) as Htree.
+    + pose proof (cancel_queue_delete_tree q oid seq remove_qty l' delta_l start_pos_l Hvalid Hfind (Hfull_sz eq_refl seq eq_refl) Hcancel) as Htree.
       unfold SizeAugmentedQueue.cancel in Hcancel_tree. rewrite Hfind in Hcancel_tree.
       inversion Hcancel_tree; subst.
       destruct Htree as [Htree_eq [Hdelta Hstart]].
