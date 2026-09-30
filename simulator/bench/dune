@@ -1,0 +1,25 @@
+(executable
+ (name bench)
+ (modules bench)
+
+ (libraries unix bigarray simulator_lib simulator_models list_kernel))
+
+(executable
+ (name pertype)
+ (modules pertype)
+ (libraries unix bigarray simulator_lib simulator_models extracted_queue))
+
+(executable
+ (name components)
+ (modules components)
+ (libraries simulator_models extracted_queue))
+
+(executable
+ (name qsplit)
+ (modules qsplit)
+ (libraries extracted_queue))
+
+(executable
+ (name decode)
+ (modules decode)
+ (libraries unix bigarray simulator_models))

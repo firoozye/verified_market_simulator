@@ -22,6 +22,15 @@ let read_int8 buf offset =
   let b = Char.code buf.{offset} in
   if b > 127 then b - 256 else b
 
+(* Direct little-endian read of a signed 64-bit field into a native int, without boxing.
+   Fails if the value does not fit in OCaml's 63-bit int (bits 62 and 63 must agree). *)
+let read_int_le (buf : (char, Bigarray.int8_unsigned_elt, Bigarray.c_layout) Bigarray.Array1.t) off =
+  let hi = Char.code (Bigarray.Array1.get buf (off + 7)) land 0xC0 in
+  if hi <> 0 && hi <> 0xC0 then failwith "LOBSTER value overflowed OCaml 63-bit native int";
+  let r = ref 0 in
+  for i = 7 downto 0 do r := (!r lsl 8) lor Char.code (Bigarray.Array1.unsafe_get buf (off + i)) done;
+  !r
+
 let int_of_int64_safe (v : int64) : int =
   let min_int_64 = Int64.of_int min_int in
   let max_int_64 = Int64.of_int max_int in
@@ -62,7 +71,7 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
   if magic <> "TVMS" then failwith "Invalid magic bytes";
   
   let version = read_uint8 buf 4 in
-  let epoch = read_uint64_le buf 5 |> int_of_int64_safe in
+  let epoch = read_int_le buf 5 in
   Printf.printf "Header OK! Version: %d, Midnight Epoch: %d\n" version epoch;
   
   let offset = ref 13 in
@@ -74,9 +83,9 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
   let rec read_initial_orders acc count dir offset =
     if count = 0 then (acc, offset)
     else
-      let id = read_uint64_le buf offset |> int_of_int64_safe in
-      let sz = read_uint64_le buf (offset + 8) |> int_of_int64_safe in
-      let price = read_int64_le buf (offset + 16) |> int_of_int64_safe in
+      let id = read_int_le buf offset in
+      let sz = read_int_le buf (offset + 8) in
+      let price = read_int_le buf (offset + 16) in
       let msg = { event_type = Submit; direction = dir; time_ns = 0; order = { id; size = sz; price } } in
       let new_acc = Market_book.process_initial_order acc msg in
       read_initial_orders new_acc (count - 1) dir (offset + 24)
@@ -115,7 +124,7 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
   let initial_offset = !offset in
   let num_messages = (size - initial_offset) / 34 in
   
-  let first_time = if num_messages > 0 then read_uint64_le buf (initial_offset + 2) |> int_of_int64_safe else 0 in
+  let first_time = if num_messages > 0 then read_int_le buf (initial_offset + 2) else 0 in
   let last_time = if num_messages > 0 then read_uint64_le buf (initial_offset + ((num_messages - 1) * 34) + 2) |> int_of_int64_safe else 0 in
   
   let stride_start_time = ref 0 in
@@ -137,7 +146,7 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
       else
         let mid = (low + high) / 2 in
         let mid_offset = initial_offset + (mid * 34) in
-        let mid_time = read_uint64_le buf (mid_offset + 2) |> int_of_int64_safe in
+        let mid_time = read_int_le buf (mid_offset + 2) in
         if mid_time < target_time then search (mid + 1) high
         else search low mid
     in
@@ -182,15 +191,15 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
     let cur = !offset in
     let ev_type_int = read_uint8 buf cur in
     let dir_int = read_int8 buf (cur + 1) in
-    let time_ns = read_uint64_le buf (cur + 2) |> int_of_int64_safe in
+    let time_ns = read_int_le buf (cur + 2) in
     
     if time_ns >= !stride_end_time then (
       Printf.printf "Reached stride end time %d. Stopping.\n" !stride_end_time;
       offset := size
     ) else (
-      let id = read_uint64_le buf (cur + 10) |> int_of_int64_safe in
-      let sz = read_uint64_le buf (cur + 18) |> int_of_int64_safe in
-      let price = read_int64_le buf (cur + 26) |> int_of_int64_safe in
+      let id = read_int_le buf (cur + 10) in
+      let sz = read_int_le buf (cur + 18) in
+      let price = read_int_le buf (cur + 26) in
       
       let msg = {
         event_type = event_type_of_int ev_type_int;
@@ -266,7 +275,7 @@ let process_file path verify_path_opt strategy_cmd_opt stride_idx_opt stride_cnt
              let rec try_verify () =
                if !verify_offset + 336 <= verify_size then begin
                  let target_time = read_int64_le v_buf !verify_offset |> int_of_int64_safe in
-                 let target_id = read_int64_le v_buf (!verify_offset + 8) |> int_of_int64_safe in
+                 let target_id = read_int_le v_buf (!verify_offset + 8) in
                  if target_time < time_ns then begin
                    verify_offset := !verify_offset + 336;
                    try_verify ()
