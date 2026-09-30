@@ -1,0 +1,15 @@
+INFO:    Using cached SIF image
+Memory mapping TVMS file: data/META/META_2026-03-02.tvms
+Header loaded. Version: 1, Midnight Epoch: 1772409600
+Initial book loaded. Streaming messages...
+Processed 100000 messages
+Processed 200000 messages
+Processed 300000 messages
+Processed 400000 messages
+
+=== Simulation Finished ===
+Processed Messages: 411917
+Final Realized PnL: 0.00 USD
+Final Position: 0 shares
+Total Slippage: 0 ticks
+===========================

@@ -1,0 +1,17 @@
+INFO:    Using cached SIF image
+Memory mapping TVMS file: data/ORCL/ORCL_2026-03-02.tvms
+Header loaded. Version: 1, Midnight Epoch: 1772409600
+Initial book loaded. Streaming messages...
+Processed 100000 messages
+Processed 200000 messages
+Processed 300000 messages
+Processed 400000 messages
+Processed 500000 messages
+Processed 600000 messages
+
+=== Simulation Finished ===
+Processed Messages: 616351
+Final Realized PnL: 0.00 USD
+Final Position: 0 shares
+Total Slippage: 0 ticks
+===========================

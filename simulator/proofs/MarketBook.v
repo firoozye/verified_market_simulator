@@ -188,10 +188,10 @@ Definition process_message (book : t) (msg : message) : (t * queue_position_delt
   let default_delta := {| delta_side := msg.(direction); delta_price := msg.(order_val).(price); delta_val := 0%Z; start_queue_position := 0%Z |} in
   match msg.(event_type_val) with
   | Submit => (process_initial_order book msg, default_delta)
-  | Cancel => let '(b, _) := reduce_liquidity book msg in (b, default_delta)
-  | Delete => let '(b, _) := reduce_liquidity book msg in (b, default_delta)
-  | ExecuteVisible => let '(b, _) := reduce_liquidity book msg in (b, default_delta)
-  | ExecuteHidden => let '(b, _) := reduce_liquidity book msg in (b, default_delta)
+  | Cancel => reduce_liquidity book msg
+  | Delete => reduce_liquidity book msg
+  | ExecuteVisible => reduce_liquidity book msg
+  | ExecuteHidden => reduce_liquidity book msg
   | _ => (book, default_delta)
   end.
 
@@ -565,6 +565,14 @@ Definition ValidLevel (orders_map : OrderMap.t order) (lvl : price_level) (lvl_p
 Definition ValidBook (book : t) : Prop :=
   (forall price lvl, PriceMap.find price book.(bids) = Some lvl -> ValidLevel book.(orders) lvl price) /\
   (forall price lvl, PriceMap.find price book.(asks) = Some lvl -> ValidLevel book.(orders) lvl price).
+
+Theorem empty_book_valid : ValidBook empty.
+Proof.
+  unfold ValidBook, empty; simpl.
+  split; intros price lvl Hfind.
+  - rewrite PriceMapFacts.empty_o in Hfind. discriminate.
+  - rewrite PriceMapFacts.empty_o in Hfind. discriminate.
+Qed.
 
 Definition ValidMessage (book : t) (msg : message) : Prop :=
   (0 <= msg.(order_val).(size))%Z /\

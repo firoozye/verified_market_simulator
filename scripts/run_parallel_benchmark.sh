@@ -4,6 +4,9 @@
 
 mkdir -p data/logs
 
+eval $(opam env --switch=5.2.0 2>/dev/null || true)
+dune build simulator/bin/mean_reversion_runner.exe
+
 echo "=== Starting 5 Tickers Parallel Local Benchmark ==="
 echo "Tickers: AAPL, META, ORCL, GOOG, NVDA"
 echo "Date: March 2, 2026"

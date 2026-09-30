@@ -42,13 +42,17 @@ def main():
 
     print("--- Running OCaml Simulator ---")
     try:
+        env = dict(os.environ)
+        env["PATH"] = f"/home/firoozye/.opam/5.2.0/bin:{env.get('PATH', '')}"
         subprocess.run(
             [
                 "dune",
                 "exec",
                 "simulator/bin/main.exe",
+                "--",
                 "data/output_dense.bin",
             ],
+            env=env,
             check=True,
         )
     except subprocess.CalledProcessError:
