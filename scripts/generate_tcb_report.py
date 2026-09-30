@@ -102,6 +102,16 @@ def generate_tcb_report(output_path="data/tcb_coverage_report.json"):
                     "rationale": "Delegates map operations to OCaml stdlib Map (AVL trees), bypassing Peano-nat heights in FMapAVL. Adds OCaml Map to the TCB."
                 },
                 {
+                    "coq_type": "SizeAugmentedQueue.OrderMap (per-level id_to_seq, via seq_map)",
+                    "ocaml_native_type": "Int_map = Map.Make(Int)",
+                    "rationale": "Replaces extracted Coq FMapAVL for the per-level identifier index (about 4.8x faster per operation). Same trust assumption as the book-level maps."
+                },
+                {
+                    "coq_type": "Z.max / Z.min",
+                    "ocaml_native_type": "Int.max / Int.min",
+                    "rationale": "Monomorphic integer max/min instead of polymorphic Stdlib.max (which calls generic comparison)."
+                },
+                {
                     "coq_type": "Z.compare / Pos.compare",
                     "ocaml_native_type": "Primitive int (0 / -1 / 1)",
                     "rationale": "Eliminates heap-allocated Coq comparison constructors in favor of unboxed 63-bit machine comparisons."

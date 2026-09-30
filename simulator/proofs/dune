@@ -16,10 +16,25 @@
  (name extracted_queue)
  (wrapped false)
  (flags (:standard -w -39-8))
- (modules size_augmented_queue))
+ (modules size_augmented_queue int_map))
 
 (library
  (name extracted_proofs)
  (flags (:standard -w -39-8))
  (libraries simulator_models extracted_queue)
  (modules market_book_extracted provenance_extracted))
+
+(rule
+ (targets market_book_list.ml)
+ (deps ExtractionList.v Models.vo SizeAugmentedQueue.vo MarketBook.vo Provenance.vo)
+ (action
+  (progn
+   (run coqc -R . proofs ExtractionList.v)
+   (system "rm -f market_book_list.mli"))))
+
+(library
+ (name list_kernel)
+ (wrapped false)
+ (flags (:standard -w -a))
+ (libraries simulator_models)
+ (modules market_book_list list_types))

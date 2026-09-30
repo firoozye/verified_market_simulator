@@ -13,9 +13,11 @@ Inductive tree : Type :=
   | Leaf
   | Node (h key oid sz sum_sz : Z) (l r : tree).
 
+Definition seq_map : Type := OrderMap.t Z.
+
 Record queue_t : Type := {
   q_tree : tree;
-  id_to_seq : OrderMap.t Z;
+  id_to_seq : seq_map;
   next_seq : Z
 }.
 

@@ -39,8 +39,8 @@ Extract Inlined Constant Models.start_queue_position => "(fun (r : Models.queue_
 Extract Inlined Constant Z.add => "(+)".
 Extract Inlined Constant Z.sub => "(-)".
 Extract Inlined Constant Z.mul => "( * )".
-Extract Inlined Constant Z.max => "max".
-Extract Inlined Constant Z.min => "min".
+Extract Inlined Constant Z.max => "Int.max".
+Extract Inlined Constant Z.min => "Int.min".
 Extract Inlined Constant Z.opp => "(~-)".
 Extract Inlined Constant Z.eqb => "(=)".
 Extract Inlined Constant Z.leb => "(<=)".
@@ -85,6 +85,13 @@ Extract Constant MarketBook.empty_queue => "Size_augmented_queue.empty0".
 Extract Constant MarketBook.queue_is_empty => "Size_augmented_queue.is_empty0".
 Extract Constant MarketBook.enqueue => "(fun oid pos sz q -> Size_augmented_queue.enqueue oid sz q)".
 Extract Constant MarketBook.cancel_queue => "(fun oid remove_qty is_full_remove q -> let ((q', d), s) = Size_augmented_queue.cancel oid remove_qty is_full_remove q in ((q', d), s))".
+
+
+Extract Inlined Constant SizeAugmentedQueue.OrderMap.find => "Int_map.find_opt".
+Extract Inlined Constant SizeAugmentedQueue.OrderMap.add => "Int_map.add".
+Extract Inlined Constant SizeAugmentedQueue.OrderMap.remove => "Int_map.remove".
+Extract Inlined Constant SizeAugmentedQueue.OrderMap.empty => "Int_map.empty".
+Extract Constant SizeAugmentedQueue.seq_map => "int Int_map.t".
 
 Set Extraction Output Directory ".".
 Extraction "size_augmented_queue.ml" SizeAugmentedQueue.empty SizeAugmentedQueue.is_empty SizeAugmentedQueue.enqueue SizeAugmentedQueue.cancel SizeAugmentedQueue.get_position SizeAugmentedQueue.queue_rev_list.
