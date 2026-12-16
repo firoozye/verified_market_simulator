@@ -1,0 +1,7 @@
+# Everything in data/ is licensed market data and stays out of git,
+# except the catalog and the download/provenance metadata (no market data).
+*
+!.gitignore
+!CATALOG.md
+!metadata/
+!metadata/*.json

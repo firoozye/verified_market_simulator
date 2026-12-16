@@ -1,0 +1,178 @@
+Pinning execution to CPU core: 2 (from allowed mask: 0-47)
+==========================================================
+=== VMS vs C++ vs hftbacktest: Same-Node Engine Comparison ===
+Date: Wed 28 Oct 21:46:05 UTC 2026
+Host Node: saunders-608-22.local
+Directory: /SAN/intelsys/ABO_Research/dev/verified_market_simulator/.claude/worktrees/hbt-interop
+Git Commit: unknown (git unavailable on node)
+Staged to: /tmp/7650945.1.cpu.q/vms_engine_cmp_7650945
+Dataset Dense SHA256: a97e2e7987a896966a8791f5d75f3cac2be7cff2d9ac005136c04485a0afb466
+hftbacktest events SHA256: 83b9d8a1ebc74ccbdde4e9c04a84964f603edd40e7741f6ba88a62ac3b5072fd
+Binary SHA256 (bench_ablation_head.exe): 1eb08915aab0a9aa99ad2087edbc16363342461130b5a7a0dec1fc5cee38bf5d
+Binary SHA256 (cpp_matching_engine):     1ab36280fdd7bcbf121f5bfa34ddce1c3cf83f8cf0a14ec6934be357a97bf74d
+CPU Specs:
+CPU(s):                48
+On-line CPU(s) list:   0-47
+Thread(s) per core:    2
+Core(s) per socket:    12
+Socket(s):             2
+Model name:            Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz
+CPU MHz:               999.932
+CPU max MHz:           3200.0000
+CPU min MHz:           1000.0000
+NUMA node0 CPU(s):     0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46
+NUMA node1 CPU(s):     1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47
+==========================================================
+Ensuring Singularity container environment is cached...
+hftbacktest: 2.4.4
+
+=== STEP 1: Final-book checks ===
+DECODE: cpu 3.055s | wall 3.062s | 5582652 messages
+PARITY: PASS (variant=4c orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 3.022s | wall 3.029s | 5582652 messages
+PARITY: PASS (variant=4b orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 3.019s | wall 3.026s | 5582652 messages
+PARITY: PASS (variant=5a orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 3.067s | wall 3.074s | 5582652 messages
+PARITY: PASS (variant=5b orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 3.068s | wall 3.075s | 5582652 messages
+PARITY: PASS (variant=5c orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 3.029s | wall 3.036s | 5582652 messages
+DUMP_BOOK_CSV: 79165 orders, 5767 bid levels, 4010 ask levels -> /tmp/7650945.1.cpu.q/vms_engine_cmp_7650945/vms4a_{levels,orders}.csv
+PARITY: PASS (variant=4a orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+RUN: variant=cpp    cpu= 0.8136s wall= 0.8156s throughput=  6861397 msg/s
+DUMP_LEVELS: 5767 bid levels, 4010 ask levels -> /tmp/7650945.1.cpu.q/vms_engine_cmp_7650945/cpp_levels.csv
+C++ vs VMS 4a: levels: vms=9777 cpp=9777 only_vms=0 only_cpp=0 volume_mismatch=0 order_count_mismatch=0
+hftbacktest vs VMS 4a: levels: vms=9777 hftbacktest=9777 only_vms=0 only_hbt=0 volume_mismatch=0
+
+=== STEP 2: Warm-up (1 repetition, not counted) ===
+[Warmup] 4a
+WARMUP: variant=4a   cpu= 4.6101s wall= 4.6210s throughput= 1210952 msg/s words/msg=251.5 major_gcs=3
+[Warmup] 4b
+WARMUP: variant=4b   cpu= 5.8521s wall= 5.8659s throughput=  953951 msg/s words/msg=269.4 major_gcs=3
+[Warmup] 4c
+WARMUP: variant=4c   cpu= 5.9475s wall= 5.9615s throughput=  938650 msg/s words/msg=288.6 major_gcs=3
+[Warmup] 5a
+WARMUP: variant=5a   cpu= 5.5553s wall= 5.5684s throughput= 1004929 msg/s words/msg=285.6 major_gcs=3
+[Warmup] 5b
+WARMUP: variant=5b   cpu= 5.3168s wall= 5.3294s throughput= 1049997 msg/s words/msg=279.7 major_gcs=3
+[Warmup] 5c
+WARMUP: variant=5c   cpu= 4.7260s wall= 4.7371s throughput= 1181270 msg/s words/msg=247.6 major_gcs=3
+[Warmup] cpp
+WARMUP: variant=cpp    cpu= 0.8206s wall= 0.8225s throughput=  6803076 msg/s
+[Warmup] hbt
+levels: vms=9777 hftbacktest=9777 only_vms=0 only_hbt=0 volume_mismatch=0
+WARMUP: hftbacktest rep=1 cpu=3.325s wall=3.333s
+
+=== STEP 3: 5 Timed Rotated Repetitions ===
+=== Repetition 1 / 5 ===
+LOAD: 0.88 0.63 0.75 at 21:50:11
+[Rep 1 | Order 1/8] 4a
+RUN: variant=4a   cpu= 4.5793s wall= 4.5901s throughput= 1219110 msg/s words/msg=251.5 major_gcs=3
+[Rep 1 | Order 2/8] 4b
+RUN: variant=4b   cpu= 5.9843s wall= 5.9984s throughput=  932878 msg/s words/msg=269.4 major_gcs=3
+[Rep 1 | Order 3/8] 4c
+RUN: variant=4c   cpu= 5.9069s wall= 5.9208s throughput=  945110 msg/s words/msg=288.6 major_gcs=3
+[Rep 1 | Order 4/8] 5a
+RUN: variant=5a   cpu= 5.5883s wall= 5.6015s throughput=  998989 msg/s words/msg=285.6 major_gcs=3
+[Rep 1 | Order 5/8] 5b
+RUN: variant=5b   cpu= 5.4269s wall= 5.4397s throughput= 1028707 msg/s words/msg=279.7 major_gcs=3
+[Rep 1 | Order 6/8] 5c
+RUN: variant=5c   cpu= 4.7985s wall= 4.8099s throughput= 1163418 msg/s words/msg=247.6 major_gcs=3
+[Rep 1 | Order 7/8] cpp
+RUN: variant=cpp    cpu= 0.8081s wall= 0.8100s throughput=  6908017 msg/s
+[Rep 1 | Order 8/8] hbt
+levels: vms=9777 hftbacktest=9777 only_vms=0 only_hbt=0 volume_mismatch=0
+RUN: hftbacktest rep=1 cpu=3.339s wall=3.347s
+=== Repetition 2 / 5 ===
+LOAD: 0.95 0.71 0.77 at 21:51:33
+[Rep 2 | Order 1/8] 4b
+RUN: variant=4b   cpu= 5.9063s wall= 5.9202s throughput=  945210 msg/s words/msg=269.4 major_gcs=3
+[Rep 2 | Order 2/8] 4c
+RUN: variant=4c   cpu= 5.8989s wall= 5.9129s throughput=  946381 msg/s words/msg=288.6 major_gcs=3
+[Rep 2 | Order 3/8] 5a
+RUN: variant=5a   cpu= 5.5161s wall= 5.5291s throughput= 1012071 msg/s words/msg=285.6 major_gcs=3
+[Rep 2 | Order 4/8] 5b
+RUN: variant=5b   cpu= 5.3257s wall= 5.3383s throughput= 1048241 msg/s words/msg=279.7 major_gcs=3
+[Rep 2 | Order 5/8] 5c
+RUN: variant=5c   cpu= 4.7766s wall= 4.7879s throughput= 1168749 msg/s words/msg=247.6 major_gcs=3
+[Rep 2 | Order 6/8] cpp
+RUN: variant=cpp    cpu= 0.8334s wall= 0.8354s throughput=  6698253 msg/s
+[Rep 2 | Order 7/8] hbt
+levels: vms=9777 hftbacktest=9777 only_vms=0 only_hbt=0 volume_mismatch=0
+RUN: hftbacktest rep=1 cpu=3.344s wall=3.352s
+[Rep 2 | Order 8/8] 4a
+RUN: variant=4a   cpu= 4.7311s wall= 4.7423s throughput= 1180001 msg/s words/msg=251.5 major_gcs=3
+=== Repetition 3 / 5 ===
+LOAD: 0.99 0.78 0.79 at 21:52:55
+[Rep 3 | Order 1/8] 4c
+RUN: variant=4c   cpu= 5.9796s wall= 5.9937s throughput=  933618 msg/s words/msg=288.6 major_gcs=3
+[Rep 3 | Order 2/8] 5a
+RUN: variant=5a   cpu= 5.6267s wall= 5.6400s throughput=  992168 msg/s words/msg=285.6 major_gcs=3
+[Rep 3 | Order 3/8] 5b
+RUN: variant=5b   cpu= 5.3897s wall= 5.4024s throughput= 1035806 msg/s words/msg=279.7 major_gcs=3
+[Rep 3 | Order 4/8] 5c
+RUN: variant=5c   cpu= 4.8006s wall= 4.8120s throughput= 1162905 msg/s words/msg=247.6 major_gcs=3
+[Rep 3 | Order 5/8] cpp
+RUN: variant=cpp    cpu= 0.8168s wall= 0.8187s throughput=  6834918 msg/s
+[Rep 3 | Order 6/8] hbt
+levels: vms=9777 hftbacktest=9777 only_vms=0 only_hbt=0 volume_mismatch=0
+RUN: hftbacktest rep=1 cpu=3.367s wall=3.375s
+[Rep 3 | Order 7/8] 4a
+RUN: variant=4a   cpu= 4.6065s wall= 4.6173s throughput= 1211911 msg/s words/msg=251.5 major_gcs=3
+[Rep 3 | Order 8/8] 4b
+RUN: variant=4b   cpu= 5.8555s wall= 5.8693s throughput=  953411 msg/s words/msg=269.4 major_gcs=3
+=== Repetition 4 / 5 ===
+LOAD: 1.06 0.85 0.81 at 21:54:18
+[Rep 4 | Order 1/8] 5a
+RUN: variant=5a   cpu= 5.6203s wall= 5.6336s throughput=  993295 msg/s words/msg=285.6 major_gcs=3
+[Rep 4 | Order 2/8] 5b
+RUN: variant=5b   cpu= 5.3206s wall= 5.3331s throughput= 1049261 msg/s words/msg=279.7 major_gcs=3
+[Rep 4 | Order 3/8] 5c
+RUN: variant=5c   cpu= 4.7041s wall= 4.7152s throughput= 1186772 msg/s words/msg=247.6 major_gcs=3
+[Rep 4 | Order 4/8] cpp
+RUN: variant=cpp    cpu= 0.8064s wall= 0.8083s throughput=  6923146 msg/s
+[Rep 4 | Order 5/8] hbt
+levels: vms=9777 hftbacktest=9777 only_vms=0 only_hbt=0 volume_mismatch=0
+RUN: hftbacktest rep=1 cpu=3.357s wall=3.365s
+[Rep 4 | Order 6/8] 4a
+RUN: variant=4a   cpu= 4.6567s wall= 4.6677s throughput= 1198836 msg/s words/msg=251.5 major_gcs=3
+[Rep 4 | Order 7/8] 4b
+RUN: variant=4b   cpu= 6.0211s wall= 6.0353s throughput=  927181 msg/s words/msg=269.4 major_gcs=3
+[Rep 4 | Order 8/8] 4c
+RUN: variant=4c   cpu= 5.9896s wall= 6.0037s throughput=  932063 msg/s words/msg=288.6 major_gcs=3
+=== Repetition 5 / 5 ===
+LOAD: 1.02 0.88 0.82 at 21:55:37
+[Rep 5 | Order 1/8] 5b
+RUN: variant=5b   cpu= 5.2734s wall= 5.2858s throughput= 1058653 msg/s words/msg=279.7 major_gcs=3
+[Rep 5 | Order 2/8] 5c
+RUN: variant=5c   cpu= 4.6839s wall= 4.6950s throughput= 1191875 msg/s words/msg=247.6 major_gcs=3
+[Rep 5 | Order 3/8] cpp
+RUN: variant=cpp    cpu= 0.7951s wall= 0.7970s throughput=  7021480 msg/s
+[Rep 5 | Order 4/8] hbt
+levels: vms=9777 hftbacktest=9777 only_vms=0 only_hbt=0 volume_mismatch=0
+RUN: hftbacktest rep=1 cpu=3.283s wall=3.290s
+[Rep 5 | Order 5/8] 4a
+RUN: variant=4a   cpu= 4.5584s wall= 4.5691s throughput= 1224703 msg/s words/msg=251.5 major_gcs=3
+[Rep 5 | Order 6/8] 4b
+RUN: variant=4b   cpu= 5.8778s wall= 5.8917s throughput=  949786 msg/s words/msg=269.4 major_gcs=3
+[Rep 5 | Order 7/8] 4c
+RUN: variant=4c   cpu= 5.8000s wall= 5.8137s throughput=  962528 msg/s words/msg=288.6 major_gcs=3
+[Rep 5 | Order 8/8] 5a
+RUN: variant=5a   cpu= 5.4648s wall= 5.4777s throughput= 1021569 msg/s words/msg=285.6 major_gcs=3
+
+=== STEP 4: Summary ===
+Row   | Engine                                 | Reps | Median CPU | IQR CPU  | Throughput     | Med wall | vs hbt | vs 4a 
+--------------------------------------------------------------------------------------------------------------------------
+4a    | Verified: AVL tree queue (unguarded)   | 5    |  4.6065s   | 0.0774s |   1211908 msg/s |  4.617s | 1.38x  | 1.00x 
+4b    | Verified: AVL tree queue (guarded)     | 5    |  5.9063s   | 0.1065s |    945203 msg/s |  5.920s | 1.77x  | 1.28x 
+4c    | Verified: extracted list queue         | 5    |  5.9069s   | 0.0807s |    945107 msg/s |  5.921s | 1.77x  | 1.28x 
+5a    | Hand-written OCaml: O(n) shift         | 5    |  5.5883s   | 0.1042s |    998989 msg/s |  5.601s | 1.67x  | 1.21x 
+5b    | Hand-written OCaml: O(S) prefix        | 5    |  5.3257s   | 0.0691s |   1048248 msg/s |  5.338s | 1.59x  | 1.16x 
+5c    | Hand-written OCaml: AVL tree           | 5    |  4.7766s   | 0.0944s |   1168750 msg/s |  4.788s | 1.43x  | 1.04x 
+cpp   | C++20 baseline (no queue positions)    | 5    |  0.8081s   | 0.0104s |   6908368 msg/s |  0.810s | 0.24x  | 0.18x 
+hbt   | hftbacktest 2.4.4 (no queue positions) | 5    |  3.3440s   | 0.0180s |   1669453 msg/s |  3.352s | 1.00x  | 0.73x 
+Ratios are median CPU time relative to hftbacktest and to verified row 4a (lower is faster).
+
+=== Benchmark Completed Successfully ===
+Wed 28 Oct 21:56:58 UTC 2026

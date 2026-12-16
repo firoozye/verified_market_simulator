@@ -1,0 +1,10 @@
+(library
+ (name simulator_models)
+ (wrapped false)
+ (libraries extracted_queue)
+ (modules models))
+
+(library
+ (name simulator_lib)
+ (libraries vms_data vms_engine vms_shell vms_strategies)
+ (modules simulator_lib))

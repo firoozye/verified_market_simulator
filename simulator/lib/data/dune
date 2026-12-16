@@ -1,0 +1,3 @@
+(library
+ (name vms_data)
+ (libraries unix yojson simulator_models extracted_proofs))

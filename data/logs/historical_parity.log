@@ -1,0 +1,44 @@
+# Historical and HEAD Parity Verification Log
+# Host: edwin-jaynes (x86_64 workstation)
+# Generated: 2026-10-21 / 2026-10-22
+# Primary Dataset: data/output_dense.bin (5,582,652 messages, full-depth AAPL)
+# Reference: Row 4c (Extracted list queue)
+
+=== HEAD Variants Parity on data/output_dense.bin ===
+DECODE: cpu 4.209s | wall 4.910s | 5582652 messages
+PARITY: PASS (variant=4c orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 4.045s | wall 4.935s | 5582652 messages
+PARITY: PASS (variant=4a orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 3.994s | wall 4.813s | 5582652 messages
+PARITY: PASS (variant=4b orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 4.215s | wall 4.950s | 5582652 messages
+PARITY: PASS (variant=5a orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 4.030s | wall 4.788s | 5582652 messages
+PARITY: PASS (variant=5b orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 4.084s | wall 4.838s | 5582652 messages
+PARITY: PASS (variant=5c orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+
+=== Historical Variants Parity against Row 4c on data/output_dense.bin ===
+DECODE: cpu 3.917s | wall 4.583s | 5582652 messages
+PARITY: PASS (variant=1 orders=79165/79165 bids=true asks=true delta_hash=n/a)
+DECODE: cpu 4.012s | wall 4.801s | 5582652 messages
+PARITY: PASS (variant=2 orders=79165/79165 bids=true asks=true delta_hash=n/a)
+DECODE: cpu 3.993s | wall 4.746s | 5582652 messages
+PARITY: PASS (variant=3a orders=79165/79165 bids=true asks=true delta_hash=n/a)
+DECODE: cpu 4.171s | wall 4.974s | 5582652 messages
+PARITY: FAIL (variant=3b orders=79165/79165 bids=false asks=false delta_hash=n/a)
+PARITY_DETAIL: orders_match=true bids_match=false asks_match=false delta_hash_match=n/a
+DECODE: cpu 3.992s | wall 4.822s | 5582652 messages
+PARITY: FAIL (variant=6 orders=80297/79165 bids=false asks=false delta_hash=n/a)
+PARITY_DETAIL: orders_match=false bids_match=false asks_match=false delta_hash_match=n/a
+
+=== Historical Variants Parity on data/demo_output.bin (492,059 messages, shallow 20-level) ===
+DECODE: cpu 0.353s | wall 0.404s | 492059 messages
+PARITY: DONE (variant=row1 orders=8876 delta_hash=e52076432ccd0825)
+DECODE: cpu 0.356s | wall 0.413s | 492059 messages
+PARITY: DONE (variant=row2 orders=8876 delta_hash=e52076432ccd0825)
+DECODE: cpu 0.369s | wall 0.440s | 492059 messages
+PARITY: DONE (variant=row3a orders=8876 delta_hash=e52076432ccd0825)
+DECODE: cpu 0.355s | wall 0.436s | 492059 messages
+PARITY: DONE (variant=row3b orders=8876 delta_hash=e52076432ccd0825)
+PARITY_STATE_IDENTITY: dump_1_demo.bin, dump_2_demo.bin, and dump_3a_demo.bin are 100% bit-for-bit identical across all 8,876 resting orders, price levels, and queue positions.

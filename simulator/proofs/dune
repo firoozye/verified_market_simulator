@@ -1,0 +1,40 @@
+(coq.theory
+ (name proofs)
+ (package simulator)
+ (flags -w -deprecated-from-Coq -w -deprecated-syntactic-definition-since-8.20 -w -deprecated-since-8.20)
+ (modules Models MachineInt SizeAugmentedQueue ListBook MarketBookProofs MarketBook SizeAugmentedQueueInvariants SizeAugmentedQueueFIFO SizeAugmentedQueueProofs Provenance Assumptions TreeCancelCounterexample DeltaSoundness DeltaSoundCounterexample TreeBook TreeRefinement UniqueSide ValidMessageDecider TotalEngine OverflowGuard TimePriority AlgoBook))
+
+(rule
+ (targets size_augmented_queue.ml market_book_extracted.ml provenance_extracted.ml algo_book_extracted.ml)
+ (deps Extraction.v Models.vo MachineInt.vo SizeAugmentedQueue.vo ListBook.vo MarketBookProofs.vo MarketBook.vo TreeBook.vo UniqueSide.vo ValidMessageDecider.vo TotalEngine.vo OverflowGuard.vo Provenance.vo AlgoBook.vo)
+ (action
+  (progn
+   (run coqc -R . proofs Extraction.v)
+   (system "rm -f market_book_extracted.mli size_augmented_queue.mli provenance_extracted.mli algo_book_extracted.mli"))))
+
+(library
+ (name extracted_queue)
+ (wrapped false)
+ (flags (:standard -w -39-8))
+ (modules size_augmented_queue int_map))
+
+(library
+ (name extracted_proofs)
+ (flags (:standard -w -39-8))
+ (libraries simulator_models extracted_queue)
+ (modules market_book_extracted provenance_extracted algo_book_extracted))
+
+(rule
+ (targets market_book_list.ml)
+ (deps ExtractionList.v Models.vo SizeAugmentedQueue.vo ListBook.vo MarketBookProofs.vo MarketBook.vo Provenance.vo)
+ (action
+  (progn
+   (run coqc -R . proofs ExtractionList.v)
+   (system "rm -f market_book_list.mli"))))
+
+(library
+ (name list_kernel)
+ (wrapped false)
+ (flags (:standard -w -a))
+ (libraries simulator_models)
+ (modules market_book_list list_types))

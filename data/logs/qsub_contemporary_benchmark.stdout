@@ -1,0 +1,298 @@
+Pinning execution to CPU core: 2 (from allowed mask: 0-47)
+==========================================================
+=== Verified Market Simulator Contemporary Ablation Benchmark ===
+Date: Thu 22 Oct 09:55:38 UTC 2026
+Host Node: saunders-608-22.local
+Directory: /SAN/intelsys/ABO_Research/dev/verified_market_simulator
+Git Commit: 08b73e6
+Dataset Dense SHA256: a97e2e7987a896966a8791f5d75f3cac2be7cff2d9ac005136c04485a0afb466
+Dataset Demo SHA256:  7816ae80b92d33f6035786dea144263d161a5ab1d49b21950c0c779b6e7fb9cb
+CPU Specs:
+CPU(s):                48
+On-line CPU(s) list:   0-47
+Thread(s) per core:    2
+Core(s) per socket:    12
+Socket(s):             2
+Model name:            Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz
+CPU MHz:               999.932
+CPU max MHz:           3200.0000
+CPU min MHz:           1000.0000
+NUMA node0 CPU(s):     0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46
+NUMA node1 CPU(s):     1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47
+==========================================================
+Ensuring Singularity container environment is cached...
+
+=== STEP 1: Bit-for-Bit Parity Checks against Ground Truth (Row 4c) on output_dense.bin ===
+DECODE: cpu 2.910s | wall 2.917s | 5582652 messages
+PARITY: PASS (variant=4c orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 2.888s | wall 2.894s | 5582652 messages
+PARITY: PASS (variant=4a orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 2.866s | wall 2.873s | 5582652 messages
+PARITY: PASS (variant=4b orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 2.829s | wall 2.836s | 5582652 messages
+PARITY: PASS (variant=5a orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 2.848s | wall 2.855s | 5582652 messages
+PARITY: PASS (variant=5b orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+DECODE: cpu 2.813s | wall 2.819s | 5582652 messages
+PARITY: PASS (variant=5c orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+
+=== STEP 2: Main Ablation Benchmark on data/output_dense.bin (5,582,652 messages) ===
+--- Warmup Run (1 repetition) ---
+[Warmup] Variant 4a
+DECODE: cpu 2.749s | wall 2.756s | 5582652 messages
+RUN: variant=4a   cpu= 4.6129s wall= 4.6239s throughput= 1210215 msg/s words/msg=251.5 major_gcs=3
+[Warmup] Variant 4b
+DECODE: cpu 2.766s | wall 2.772s | 5582652 messages
+RUN: variant=4b   cpu= 5.9851s wall= 5.9992s throughput=  932757 msg/s words/msg=269.4 major_gcs=3
+[Warmup] Variant 4c
+DECODE: cpu 2.808s | wall 2.815s | 5582652 messages
+RUN: variant=4c   cpu= 5.9144s wall= 5.9283s throughput=  943916 msg/s words/msg=288.6 major_gcs=3
+[Warmup] Variant 5a
+DECODE: cpu 2.815s | wall 2.821s | 5582652 messages
+RUN: variant=5a   cpu= 5.5065s wall= 5.5195s throughput= 1013834 msg/s words/msg=285.6 major_gcs=3
+[Warmup] Variant 5b
+DECODE: cpu 2.869s | wall 2.875s | 5582652 messages
+RUN: variant=5b   cpu= 5.3762s wall= 5.3889s throughput= 1038392 msg/s words/msg=279.7 major_gcs=3
+[Warmup] Variant 5c
+DECODE: cpu 2.986s | wall 2.993s | 5582652 messages
+RUN: variant=5c   cpu= 4.8361s wall= 4.8475s throughput= 1154370 msg/s words/msg=247.6 major_gcs=3
+
+--- 5 Timed Rotated Repetitions ---
+=== Repetition 1 / 5 ===
+[Rep 1 | Order 1/6] Running variant 4a
+DECODE: cpu 2.914s | wall 2.921s | 5582652 messages
+RUN: variant=4a   cpu= 4.7611s wall= 4.7723s throughput= 1172552 msg/s words/msg=251.5 major_gcs=3
+[Rep 1 | Order 2/6] Running variant 4b
+DECODE: cpu 2.845s | wall 2.851s | 5582652 messages
+RUN: variant=4b   cpu= 6.1343s wall= 6.1488s throughput=  910066 msg/s words/msg=269.4 major_gcs=3
+[Rep 1 | Order 3/6] Running variant 4c
+DECODE: cpu 2.834s | wall 2.840s | 5582652 messages
+RUN: variant=4c   cpu= 5.9917s wall= 6.0058s throughput=  931731 msg/s words/msg=288.6 major_gcs=3
+[Rep 1 | Order 4/6] Running variant 5a
+DECODE: cpu 2.849s | wall 2.855s | 5582652 messages
+RUN: variant=5a   cpu= 5.5605s wall= 5.5736s throughput= 1003988 msg/s words/msg=285.6 major_gcs=3
+[Rep 1 | Order 5/6] Running variant 5b
+DECODE: cpu 2.846s | wall 2.853s | 5582652 messages
+RUN: variant=5b   cpu= 5.3763s wall= 5.3889s throughput= 1038390 msg/s words/msg=279.7 major_gcs=3
+[Rep 1 | Order 6/6] Running variant 5c
+DECODE: cpu 2.850s | wall 2.857s | 5582652 messages
+RUN: variant=5c   cpu= 4.8083s wall= 4.8197s throughput= 1161039 msg/s words/msg=247.6 major_gcs=3
+=== Repetition 2 / 5 ===
+[Rep 2 | Order 1/6] Running variant 4b
+DECODE: cpu 2.906s | wall 2.913s | 5582652 messages
+RUN: variant=4b   cpu= 6.0725s wall= 6.0869s throughput=  919326 msg/s words/msg=269.4 major_gcs=3
+[Rep 2 | Order 2/6] Running variant 4c
+DECODE: cpu 2.837s | wall 2.844s | 5582652 messages
+RUN: variant=4c   cpu= 5.9527s wall= 5.9668s throughput=  937828 msg/s words/msg=288.6 major_gcs=3
+[Rep 2 | Order 3/6] Running variant 5a
+DECODE: cpu 2.857s | wall 2.864s | 5582652 messages
+RUN: variant=5a   cpu= 5.5702s wall= 5.5833s throughput= 1002234 msg/s words/msg=285.6 major_gcs=3
+[Rep 2 | Order 4/6] Running variant 5b
+DECODE: cpu 2.808s | wall 2.815s | 5582652 messages
+RUN: variant=5b   cpu= 5.3882s wall= 5.4009s throughput= 1036081 msg/s words/msg=279.7 major_gcs=3
+[Rep 2 | Order 5/6] Running variant 5c
+DECODE: cpu 2.848s | wall 2.854s | 5582652 messages
+RUN: variant=5c   cpu= 4.8749s wall= 4.8864s throughput= 1145184 msg/s words/msg=247.6 major_gcs=3
+[Rep 2 | Order 6/6] Running variant 4a
+DECODE: cpu 2.860s | wall 2.866s | 5582652 messages
+RUN: variant=4a   cpu= 4.6944s wall= 4.7055s throughput= 1189204 msg/s words/msg=251.5 major_gcs=3
+=== Repetition 3 / 5 ===
+[Rep 3 | Order 1/6] Running variant 4c
+DECODE: cpu 2.870s | wall 2.877s | 5582652 messages
+RUN: variant=4c   cpu= 6.0405s wall= 6.0548s throughput=  924196 msg/s words/msg=288.6 major_gcs=3
+[Rep 3 | Order 2/6] Running variant 5a
+DECODE: cpu 2.834s | wall 2.840s | 5582652 messages
+RUN: variant=5a   cpu= 5.5173s wall= 5.5303s throughput= 1011842 msg/s words/msg=285.6 major_gcs=3
+[Rep 3 | Order 3/6] Running variant 5b
+DECODE: cpu 2.847s | wall 2.853s | 5582652 messages
+RUN: variant=5b   cpu= 5.3153s wall= 5.3279s throughput= 1050296 msg/s words/msg=279.7 major_gcs=3
+[Rep 3 | Order 4/6] Running variant 5c
+DECODE: cpu 2.787s | wall 2.793s | 5582652 messages
+RUN: variant=5c   cpu= 4.7094s wall= 4.7205s throughput= 1185440 msg/s words/msg=247.6 major_gcs=3
+[Rep 3 | Order 5/6] Running variant 4a
+DECODE: cpu 2.796s | wall 2.803s | 5582652 messages
+RUN: variant=4a   cpu= 4.6987s wall= 4.7098s throughput= 1188129 msg/s words/msg=251.5 major_gcs=3
+[Rep 3 | Order 6/6] Running variant 4b
+DECODE: cpu 2.836s | wall 2.842s | 5582652 messages
+RUN: variant=4b   cpu= 6.0296s wall= 6.0438s throughput=  925869 msg/s words/msg=269.4 major_gcs=3
+=== Repetition 4 / 5 ===
+[Rep 4 | Order 1/6] Running variant 5a
+DECODE: cpu 3.056s | wall 3.063s | 5582652 messages
+RUN: variant=5a   cpu= 5.6354s wall= 5.6487s throughput=  990642 msg/s words/msg=285.6 major_gcs=3
+[Rep 4 | Order 2/6] Running variant 5b
+DECODE: cpu 2.862s | wall 2.869s | 5582652 messages
+RUN: variant=5b   cpu= 5.3826s wall= 5.3953s throughput= 1037167 msg/s words/msg=279.7 major_gcs=3
+[Rep 4 | Order 3/6] Running variant 5c
+DECODE: cpu 2.853s | wall 2.860s | 5582652 messages
+RUN: variant=5c   cpu= 4.8133s wall= 4.8247s throughput= 1159836 msg/s words/msg=247.6 major_gcs=3
+[Rep 4 | Order 4/6] Running variant 4a
+DECODE: cpu 2.835s | wall 2.842s | 5582652 messages
+RUN: variant=4a   cpu= 4.7201s wall= 4.7313s throughput= 1182731 msg/s words/msg=251.5 major_gcs=3
+[Rep 4 | Order 5/6] Running variant 4b
+DECODE: cpu 2.882s | wall 2.889s | 5582652 messages
+RUN: variant=4b   cpu= 6.1449s wall= 6.1594s throughput=  908504 msg/s words/msg=269.4 major_gcs=3
+[Rep 4 | Order 6/6] Running variant 4c
+DECODE: cpu 2.846s | wall 2.852s | 5582652 messages
+RUN: variant=4c   cpu= 6.0322s wall= 6.0464s throughput=  925482 msg/s words/msg=288.6 major_gcs=3
+=== Repetition 5 / 5 ===
+[Rep 5 | Order 1/6] Running variant 5b
+DECODE: cpu 2.867s | wall 2.874s | 5582652 messages
+RUN: variant=5b   cpu= 5.3977s wall= 5.4104s throughput= 1034271 msg/s words/msg=279.7 major_gcs=3
+[Rep 5 | Order 2/6] Running variant 5c
+DECODE: cpu 2.837s | wall 2.844s | 5582652 messages
+RUN: variant=5c   cpu= 4.8245s wall= 4.8359s throughput= 1157144 msg/s words/msg=247.6 major_gcs=3
+[Rep 5 | Order 3/6] Running variant 4a
+DECODE: cpu 2.853s | wall 2.860s | 5582652 messages
+RUN: variant=4a   cpu= 4.7664s wall= 4.7776s throughput= 1171256 msg/s words/msg=251.5 major_gcs=3
+[Rep 5 | Order 4/6] Running variant 4b
+DECODE: cpu 2.889s | wall 2.896s | 5582652 messages
+RUN: variant=4b   cpu= 6.0667s wall= 6.0810s throughput=  920217 msg/s words/msg=269.4 major_gcs=3
+[Rep 5 | Order 5/6] Running variant 4c
+DECODE: cpu 2.860s | wall 2.867s | 5582652 messages
+RUN: variant=4c   cpu= 6.0257s wall= 6.0399s throughput=  926474 msg/s words/msg=288.6 major_gcs=3
+[Rep 5 | Order 6/6] Running variant 5a
+DECODE: cpu 2.787s | wall 2.793s | 5582652 messages
+RUN: variant=5a   cpu= 5.5702s wall= 5.5834s throughput= 1002229 msg/s words/msg=285.6 major_gcs=3
+
+=== STEP 3: Continuity Benchmark on data/demo_output.bin (492,059 messages) ===
+--- 5 Timed Rotated Repetitions ---
+=== Demo Repetition 1 / 5 ===
+[Demo Rep 1] Running variant 4a
+DECODE: cpu 0.257s | wall 0.258s | 492059 messages
+RUN: variant=4a   cpu= 0.3162s wall= 0.3169s throughput= 1556233 msg/s words/msg=209.4 major_gcs=3
+[Demo Rep 1] Running variant 4b
+DECODE: cpu 0.257s | wall 0.257s | 492059 messages
+RUN: variant=4b   cpu= 0.4222s wall= 0.4232s throughput= 1165439 msg/s words/msg=226.9 major_gcs=3
+[Demo Rep 1] Running variant 4c
+DECODE: cpu 0.252s | wall 0.253s | 492059 messages
+RUN: variant=4c   cpu= 0.3101s wall= 0.3109s throughput= 1586658 msg/s words/msg=203.2 major_gcs=3
+[Demo Rep 1] Running variant 5a
+DECODE: cpu 0.257s | wall 0.257s | 492059 messages
+RUN: variant=5a   cpu= 0.2754s wall= 0.2760s throughput= 1786720 msg/s words/msg=199.9 major_gcs=3
+[Demo Rep 1] Running variant 5b
+DECODE: cpu 0.258s | wall 0.258s | 492059 messages
+RUN: variant=5b   cpu= 0.2812s wall= 0.2819s throughput= 1749823 msg/s words/msg=199.5 major_gcs=3
+[Demo Rep 1] Running variant 5c
+DECODE: cpu 0.249s | wall 0.250s | 492059 messages
+RUN: variant=5c   cpu= 0.3359s wall= 0.3367s throughput= 1464810 msg/s words/msg=205.4 major_gcs=3
+=== Demo Repetition 2 / 5 ===
+[Demo Rep 2] Running variant 4b
+DECODE: cpu 0.250s | wall 0.250s | 492059 messages
+RUN: variant=4b   cpu= 0.4145s wall= 0.4155s throughput= 1186977 msg/s words/msg=226.9 major_gcs=3
+[Demo Rep 2] Running variant 4c
+DECODE: cpu 0.262s | wall 0.263s | 492059 messages
+RUN: variant=4c   cpu= 0.2878s wall= 0.2885s throughput= 1709577 msg/s words/msg=203.2 major_gcs=3
+[Demo Rep 2] Running variant 5a
+DECODE: cpu 0.251s | wall 0.252s | 492059 messages
+RUN: variant=5a   cpu= 0.2852s wall= 0.2858s throughput= 1725494 msg/s words/msg=199.9 major_gcs=3
+[Demo Rep 2] Running variant 5b
+DECODE: cpu 0.251s | wall 0.251s | 492059 messages
+RUN: variant=5b   cpu= 0.2779s wall= 0.2785s throughput= 1770907 msg/s words/msg=199.5 major_gcs=3
+[Demo Rep 2] Running variant 5c
+DECODE: cpu 0.254s | wall 0.255s | 492059 messages
+RUN: variant=5c   cpu= 0.3325s wall= 0.3333s throughput= 1479992 msg/s words/msg=205.4 major_gcs=3
+[Demo Rep 2] Running variant 4a
+DECODE: cpu 0.245s | wall 0.245s | 492059 messages
+RUN: variant=4a   cpu= 0.3268s wall= 0.3276s throughput= 1505716 msg/s words/msg=209.4 major_gcs=3
+=== Demo Repetition 3 / 5 ===
+[Demo Rep 3] Running variant 4c
+DECODE: cpu 0.246s | wall 0.246s | 492059 messages
+RUN: variant=4c   cpu= 0.2940s wall= 0.2947s throughput= 1673767 msg/s words/msg=203.2 major_gcs=3
+[Demo Rep 3] Running variant 5a
+DECODE: cpu 0.257s | wall 0.257s | 492059 messages
+RUN: variant=5a   cpu= 0.2781s wall= 0.2787s throughput= 1769494 msg/s words/msg=199.9 major_gcs=3
+[Demo Rep 3] Running variant 5b
+DECODE: cpu 0.250s | wall 0.251s | 492059 messages
+RUN: variant=5b   cpu= 0.2853s wall= 0.2860s throughput= 1724405 msg/s words/msg=199.5 major_gcs=3
+[Demo Rep 3] Running variant 5c
+DECODE: cpu 0.248s | wall 0.248s | 492059 messages
+RUN: variant=5c   cpu= 0.3239s wall= 0.3247s throughput= 1519212 msg/s words/msg=205.4 major_gcs=3
+[Demo Rep 3] Running variant 4a
+DECODE: cpu 0.257s | wall 0.257s | 492059 messages
+RUN: variant=4a   cpu= 0.3212s wall= 0.3220s throughput= 1531911 msg/s words/msg=209.4 major_gcs=3
+[Demo Rep 3] Running variant 4b
+DECODE: cpu 0.247s | wall 0.247s | 492059 messages
+RUN: variant=4b   cpu= 0.4248s wall= 0.4258s throughput= 1158326 msg/s words/msg=226.9 major_gcs=3
+=== Demo Repetition 4 / 5 ===
+[Demo Rep 4] Running variant 5a
+DECODE: cpu 0.248s | wall 0.249s | 492059 messages
+RUN: variant=5a   cpu= 0.2720s wall= 0.2727s throughput= 1808921 msg/s words/msg=199.9 major_gcs=3
+[Demo Rep 4] Running variant 5b
+DECODE: cpu 0.256s | wall 0.256s | 492059 messages
+RUN: variant=5b   cpu= 0.2697s wall= 0.2704s throughput= 1824224 msg/s words/msg=199.5 major_gcs=3
+[Demo Rep 4] Running variant 5c
+DECODE: cpu 0.256s | wall 0.256s | 492059 messages
+RUN: variant=5c   cpu= 0.3412s wall= 0.3420s throughput= 1442121 msg/s words/msg=205.4 major_gcs=3
+[Demo Rep 4] Running variant 4a
+DECODE: cpu 0.249s | wall 0.249s | 492059 messages
+RUN: variant=4a   cpu= 0.3140s wall= 0.3148s throughput= 1566972 msg/s words/msg=209.4 major_gcs=3
+[Demo Rep 4] Running variant 4b
+DECODE: cpu 0.251s | wall 0.252s | 492059 messages
+RUN: variant=4b   cpu= 0.4013s wall= 0.4023s throughput= 1226025 msg/s words/msg=226.9 major_gcs=3
+[Demo Rep 4] Running variant 4c
+DECODE: cpu 0.256s | wall 0.257s | 492059 messages
+RUN: variant=4c   cpu= 0.2982s wall= 0.2989s throughput= 1650274 msg/s words/msg=203.2 major_gcs=3
+=== Demo Repetition 5 / 5 ===
+[Demo Rep 5] Running variant 5b
+DECODE: cpu 0.256s | wall 0.256s | 492059 messages
+RUN: variant=5b   cpu= 0.2789s wall= 0.2796s throughput= 1764101 msg/s words/msg=199.5 major_gcs=3
+[Demo Rep 5] Running variant 5c
+DECODE: cpu 0.256s | wall 0.257s | 492059 messages
+RUN: variant=5c   cpu= 0.3223s wall= 0.3230s throughput= 1526782 msg/s words/msg=205.4 major_gcs=3
+[Demo Rep 5] Running variant 4a
+DECODE: cpu 0.251s | wall 0.252s | 492059 messages
+RUN: variant=4a   cpu= 0.3284s wall= 0.3292s throughput= 1498448 msg/s words/msg=209.4 major_gcs=3
+[Demo Rep 5] Running variant 4b
+DECODE: cpu 0.249s | wall 0.250s | 492059 messages
+RUN: variant=4b   cpu= 0.4243s wall= 0.4253s throughput= 1159669 msg/s words/msg=226.9 major_gcs=3
+[Demo Rep 5] Running variant 4c
+DECODE: cpu 0.245s | wall 0.246s | 492059 messages
+RUN: variant=4c   cpu= 0.2950s wall= 0.2957s throughput= 1667867 msg/s words/msg=203.2 major_gcs=3
+[Demo Rep 5] Running variant 5a
+DECODE: cpu 0.256s | wall 0.257s | 492059 messages
+RUN: variant=5a   cpu= 0.2850s wall= 0.2857s throughput= 1726238 msg/s words/msg=199.9 major_gcs=3
+
+=== STEP 4: Aggregating Statistics and Computing Verification Tax ===
+=============================================================================================================================
+TABLE 2 (PRIMARY): FULL-DEPTH AAPL ABLATION (output_dense.bin, 5,582,652 msgs, 5 Rotated Repetitions)
+=============================================================================================================================
+Row    | Variant Description                    | Reps  | Median CPU  | IQR CPU   | Throughput     | E2E CPU    | Tax vs Base | Parity  
+-------------------------------------------------------------------------------------------------------------------------------------
+4a     | AVL Tree Queue (Unguarded)             | 5     |  4.7201s    | 0.0624s   |   1182731 msg/s  |  7.5731s  |  0.88x      | PASS    
+4b     | AVL Tree Queue (Guarded)               | 5     |  6.0725s    | 0.0676s   |    919326 msg/s  |  8.9545s  |  1.13x      | PASS    
+4c     | Extracted List Queue (Reference)       | 5     |  6.0257s    | 0.0405s   |    926474 msg/s  |  8.8717s  |  1.12x      | PASS    
+5a     | Hand-written OCaml (O(n) Shift)        | 5     |  5.5702s    | 0.0097s   |   1002234 msg/s  |  8.4192s  |  1.03x      | PASS    
+5b     | Hand-written OCaml (O(S) Prefix)       | 5     |  5.3826s    | 0.0119s   |   1037167 msg/s  |  8.2296s  |  1.00x      | PASS    
+5c     | Hand-written OCaml (AVL Tree)          | 5     |  4.8133s    | 0.0162s   |   1159836 msg/s  |  7.6613s  |  0.89x      | PASS    
+-------------------------------------------------------------------------------------------------------------------------------------
+Reference Fair Baseline: Row 5b (5.3826s user CPU)
+Verified Tree Unguarded (4a) vs Baseline (5b): 0.877x (1.14x speedup)
+Verified Tree Guarded (4b) vs Baseline (5b): 1.128x (+12.8% overhead)
+Dynamic Guard Overhead (4b vs 4a): +28.7% (1.287x)
+Like-for-like Tree Extraction Tax (4a vs 5c): 0.981x
+Like-for-like List Extraction Tax (4c vs 5a): 1.082x
+=============================================================================================================================
+
+=============================================================================================================================
+CONTINUITY BENCHMARK: AAPL DEMO DATASET (demo_output.bin, 492,059 msgs, 5 Rotated Repetitions)
+=============================================================================================================================
+Row    | Variant Description                    | Reps  | Median CPU  | IQR CPU   | Throughput     | E2E CPU    | Tax vs Base | Parity  
+-------------------------------------------------------------------------------------------------------------------------------------
+4a     | AVL Tree Queue (Unguarded)             | 5     |  0.3212s    | 0.0106s   |   1531911 msg/s  |  0.5722s  |  1.15x      | N/A     
+4b     | AVL Tree Queue (Guarded)               | 5     |  0.4222s    | 0.0098s   |   1165439 msg/s  |  0.6722s  |  1.52x      | N/A     
+4c     | Extracted List Queue (Reference)       | 5     |  0.2950s    | 0.0042s   |   1667867 msg/s  |  0.5470s  |  1.06x      | N/A     
+5a     | Hand-written OCaml (O(n) Shift)        | 5     |  0.2781s    | 0.0096s   |   1769494 msg/s  |  0.5341s  |  1.00x      | N/A     
+5b     | Hand-written OCaml (O(S) Prefix)       | 5     |  0.2789s    | 0.0033s   |   1764101 msg/s  |  0.5349s  |  1.00x      | N/A     
+5c     | Hand-written OCaml (AVL Tree)          | 5     |  0.3325s    | 0.0120s   |   1479992 msg/s  |  0.5865s  |  1.20x      | N/A     
+-------------------------------------------------------------------------------------------------------------------------------------
+Reference Fair Baseline: Row 5a (0.2781s user CPU)
+Verified Tree Unguarded (4a) vs Baseline (5a): 1.155x (0.87x speedup)
+Verified Tree Guarded (4b) vs Baseline (5a): 1.518x (+51.8% overhead)
+Dynamic Guard Overhead (4b vs 4a): +31.4% (1.314x)
+Like-for-like Tree Extraction Tax (4a vs 5c): 0.966x
+Like-for-like List Extraction Tax (4c vs 5a): 1.061x
+=============================================================================================================================
+
+
+=== Benchmark Completed Successfully ===
+Thu 22 Oct 10:04:43 UTC 2026

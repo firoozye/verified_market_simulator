@@ -1,0 +1,50 @@
+INFO:    Using cached SIF image
+Real: 16.250s | User: 8.477s | Sys: 0.378s
+INFO:    Using cached SIF image
+Real: 8.970s | User: 7.873s | Sys: 0.298s
+INFO:    Using cached SIF image
+Real: 10.298s | User: 7.656s | Sys: 0.296s
+INFO:    Using cached SIF image
+Real: 3.290s | User: 1.480s | Sys: 0.229s
+INFO:    Using cached SIF image
+Real: 2.809s | User: 1.488s | Sys: 0.236s
+INFO:    Using cached SIF image
+Real: 2.261s | User: 1.499s | Sys: 0.230s
+INFO:    Using cached SIF image
+fatal: Invalid pathspec magic 'exclude' in ':(exclude)data/logs'
+INFO:    Converting OCI blobs to SIF format
+INFO:    Starting build...
+Getting image source signatures
+Copying blob sha256:cf1a5487baaf7d71eb78fd0888933c6cdecb40e59edb896511aa0ef4a896031e
+Copying config sha256:cee13550f97b8a595506e8e4ca74263ba44924248779a4ba4f942e197652acff
+Writing manifest to image destination
+Storing signatures
+2026/10/18 04:42:58  info unpack layer: sha256:cf1a5487baaf7d71eb78fd0888933c6cdecb40e59edb896511aa0ef4a896031e
+INFO:    Creating SIF file...
+Real: 14.163s | User: 30.389s | Sys: 1.292s
+INFO:    Using cached SIF image
+Real: 7.987s | User: 7.044s | Sys: 0.268s
+INFO:    Using cached SIF image
+Real: 7.971s | User: 7.233s | Sys: 0.239s
+INFO:    Using cached SIF image
+Real: 2.292s | User: 1.490s | Sys: 0.243s
+INFO:    Using cached SIF image
+Real: 2.210s | User: 1.445s | Sys: 0.261s
+INFO:    Using cached SIF image
+Real: 2.236s | User: 1.486s | Sys: 0.250s
+INFO:    Using cached SIF image
+ERROR: Source files in simulator/ are newer than pre-built binaries. Rebuild before submitting.
+Stale against: simulator/proofs/AlgoBook.v
+INFO:    Using cached SIF image
+Real: 8.374s | User: 7.339s | Sys: 0.307s
+INFO:    Using cached SIF image
+Real: 8.268s | User: 7.445s | Sys: 0.284s
+INFO:    Using cached SIF image
+Real: 8.308s | User: 7.492s | Sys: 0.305s
+INFO:    Using cached SIF image
+Real: 2.546s | User: 1.511s | Sys: 0.258s
+INFO:    Using cached SIF image
+Real: 2.216s | User: 1.530s | Sys: 0.217s
+INFO:    Using cached SIF image
+Real: 2.237s | User: 1.470s | Sys: 0.250s
+INFO:    Using cached SIF image

@@ -1,0 +1,41 @@
+name: Continuous Integration & Verification Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-verify-and-artifact:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v30
+
+      - name: Compile Engine & Verify Rocq Proofs
+        run: |
+          nix develop --command bash -c "dune build --profile release"
+
+      - name: Run OCaml Test Suites
+        run: |
+          nix develop --command bash -c "dune test --profile release"
+
+      - name: Run Coq Proof Checker & Extract Log
+        run: |
+          nix develop --command bash -c "./scripts/run_proof_checker.sh"
+
+      - name: Generate Machine-Readable TCB Coverage Report
+        run: |
+          nix develop --command bash -c "python3 scripts/generate_tcb_report.py"
+
+      - name: Upload Verification & Proof Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-proof-artifacts
+          path: |
+            data/proof_checker_output.log
+            data/tcb_coverage_report.json

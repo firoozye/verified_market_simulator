@@ -1,0 +1,34 @@
+(executable
+ (name main)
+ (public_name simulator)
+ (libraries unix bigarray yojson simulator_lib))
+
+(executable
+ (name coordinator)
+ (public_name coordinator)
+ (libraries unix yojson))
+
+(executable
+ (name mean_reversion_runner)
+ (public_name mean_reversion_runner)
+ (libraries unix bigarray yojson simulator_lib))
+
+(executable
+ (name multiticker_parallel_runner)
+ (public_name multiticker_parallel_runner)
+ (libraries unix bigarray yojson simulator_lib))
+
+(executable
+ (name decoupled_multicore_runner)
+ (public_name decoupled_multicore_runner)
+ (libraries unix bigarray yojson simulator_lib))
+
+(executable
+ (name preprocess)
+ (public_name preprocess)
+ (libraries unix yojson simulator_lib))
+
+(executable
+ (name queue_labels)
+ (modules queue_labels)
+ (libraries unix bigarray simulator_lib simulator_models extracted_queue))

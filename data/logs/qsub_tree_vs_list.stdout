@@ -1,0 +1,172 @@
+=== Verified Market Simulator Tree vs List Queue Benchmark ===
+Date: Mon 12 Oct 15:02:59 UTC 2026
+Host Node: saunders-608-22.local
+Directory: /SAN/intelsys/ABO_Research/dev/verified_market_simulator
+CPU Specs:
+CPU(s):                48
+On-line CPU(s) list:   0-47
+Thread(s) per core:    2
+Core(s) per socket:    12
+Socket(s):             2
+Model name:            Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz
+CPU MHz:               999.932
+CPU max MHz:           3200.0000
+CPU min MHz:           1000.0000
+NUMA node0 CPU(s):     0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46
+NUMA node1 CPU(s):     1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47
+==========================================================
+Running 7-file benchmark inside Singularity container...
+==========================================================
+Benchmarking file: data/ORCL/ORCL_2026-03-02.tvms
+==========================================================
+file data/ORCL/ORCL_2026-03-02.tvms: 616351 messages (+0 initial orders)
+--- repetition 1
+decode (Bigarray -> records)       cpu  0.430s  wall  0.598s   1434482 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  0.376s  wall  0.376s   1641283 msg/s   206.1 words/msg
+kernel: extracted, LIST queue      cpu  0.355s  wall  0.356s   1734583 msg/s   205.4 words/msg
+execution book (kernel + ghosts)   cpu  0.370s  wall  0.371s   1665787 msg/s   215.9 words/msg
+mid-price lookup only (x n)        cpu  0.017s  wall  0.017s  36812459 msg/s    10.0 words/msg
+--- repetition 2
+decode (Bigarray -> records)       cpu  0.285s  wall  0.285s   2165013 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  0.361s  wall  0.362s   1705756 msg/s   206.1 words/msg
+kernel: extracted, LIST queue      cpu  0.348s  wall  0.349s   1770574 msg/s   205.4 words/msg
+execution book (kernel + ghosts)   cpu  0.370s  wall  0.371s   1666485 msg/s   215.9 words/msg
+mid-price lookup only (x n)        cpu  0.017s  wall  0.017s  36852078 msg/s    10.0 words/msg
+--- repetition 3
+decode (Bigarray -> records)       cpu  0.284s  wall  0.284s   2173050 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  0.361s  wall  0.362s   1705147 msg/s   206.1 words/msg
+kernel: extracted, LIST queue      cpu  0.348s  wall  0.349s   1770208 msg/s   205.4 words/msg
+execution book (kernel + ghosts)   cpu  0.369s  wall  0.370s   1669274 msg/s   215.9 words/msg
+mid-price lookup only (x n)        cpu  0.017s  wall  0.017s  36854281 msg/s    10.0 words/msg
+==========================================================
+Benchmarking file: data/META/META_2026-03-02.tvms
+==========================================================
+file data/META/META_2026-03-02.tvms: 411917 messages (+0 initial orders)
+--- repetition 1
+decode (Bigarray -> records)       cpu  0.398s  wall  0.906s   1034757 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  0.242s  wall  0.243s   1700745 msg/s   192.9 words/msg
+kernel: extracted, LIST queue      cpu  0.222s  wall  0.223s   1851870 msg/s   182.1 words/msg
+execution book (kernel + ghosts)   cpu  0.243s  wall  0.244s   1692575 msg/s   203.1 words/msg
+mid-price lookup only (x n)        cpu  0.014s  wall  0.014s  29615141 msg/s    10.0 words/msg
+--- repetition 2
+decode (Bigarray -> records)       cpu  0.186s  wall  0.187s   2211018 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  0.241s  wall  0.241s   1709951 msg/s   192.9 words/msg
+kernel: extracted, LIST queue      cpu  0.223s  wall  0.223s   1849550 msg/s   182.1 words/msg
+execution book (kernel + ghosts)   cpu  0.244s  wall  0.244s   1689743 msg/s   203.1 words/msg
+mid-price lookup only (x n)        cpu  0.014s  wall  0.014s  29557764 msg/s    10.0 words/msg
+--- repetition 3
+decode (Bigarray -> records)       cpu  0.188s  wall  0.189s   2186129 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  0.238s  wall  0.239s   1731326 msg/s   192.9 words/msg
+kernel: extracted, LIST queue      cpu  0.223s  wall  0.223s   1850838 msg/s   182.1 words/msg
+execution book (kernel + ghosts)   cpu  0.243s  wall  0.244s   1693042 msg/s   203.1 words/msg
+mid-price lookup only (x n)        cpu  0.014s  wall  0.014s  29549283 msg/s    10.0 words/msg
+==========================================================
+Benchmarking file: data/demo_output.bin
+==========================================================
+file data/demo_output.bin: 492059 messages (+0 initial orders)
+--- repetition 1
+decode (Bigarray -> records)       cpu  0.381s  wall  0.785s   1290311 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  0.322s  wall  0.323s   1527688 msg/s   209.4 words/msg
+kernel: extracted, LIST queue      cpu  0.295s  wall  0.296s   1667878 msg/s   203.2 words/msg
+execution book (kernel + ghosts)   cpu  0.323s  wall  0.323s   1525637 msg/s   219.0 words/msg
+mid-price lookup only (x n)        cpu  0.013s  wall  0.013s  37362111 msg/s    10.0 words/msg
+--- repetition 2
+decode (Bigarray -> records)       cpu  0.231s  wall  0.231s   2132396 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  0.307s  wall  0.308s   1603514 msg/s   209.4 words/msg
+kernel: extracted, LIST queue      cpu  0.295s  wall  0.296s   1666821 msg/s   203.2 words/msg
+execution book (kernel + ghosts)   cpu  0.308s  wall  0.309s   1597205 msg/s   219.0 words/msg
+mid-price lookup only (x n)        cpu  0.014s  wall  0.014s  35084421 msg/s    10.0 words/msg
+--- repetition 3
+decode (Bigarray -> records)       cpu  0.238s  wall  0.239s   2066086 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  0.309s  wall  0.309s   1594674 msg/s   209.4 words/msg
+kernel: extracted, LIST queue      cpu  0.286s  wall  0.287s   1721437 msg/s   203.2 words/msg
+execution book (kernel + ghosts)   cpu  0.315s  wall  0.316s   1561334 msg/s   219.0 words/msg
+mid-price lookup only (x n)        cpu  0.014s  wall  0.014s  35054428 msg/s    10.0 words/msg
+==========================================================
+Benchmarking file: data/output_dense.bin
+==========================================================
+file data/output_dense.bin: 5582652 messages (+0 initial orders)
+--- repetition 1
+decode (Bigarray -> records)       cpu  3.881s  wall  4.746s   1438370 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  4.500s  wall  4.511s   1240614 msg/s   251.5 words/msg
+kernel: extracted, LIST queue      cpu  5.736s  wall  5.750s    973201 msg/s   288.6 words/msg
+execution book (kernel + ghosts)   cpu  4.476s  wall  4.487s   1247189 msg/s   260.9 words/msg
+mid-price lookup only (x n)        cpu  0.201s  wall  0.201s  27841568 msg/s    10.0 words/msg
+--- repetition 2
+decode (Bigarray -> records)       cpu  2.665s  wall  2.671s   2094783 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  4.384s  wall  4.394s   1273442 msg/s   251.5 words/msg
+kernel: extracted, LIST queue      cpu  5.430s  wall  5.443s   1028101 msg/s   288.6 words/msg
+execution book (kernel + ghosts)   cpu  4.418s  wall  4.429s   1263588 msg/s   260.9 words/msg
+mid-price lookup only (x n)        cpu  0.200s  wall  0.201s  27845040 msg/s    10.0 words/msg
+--- repetition 3
+decode (Bigarray -> records)       cpu  2.565s  wall  2.571s   2176344 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  4.333s  wall  4.343s   1288525 msg/s   251.5 words/msg
+kernel: extracted, LIST queue      cpu  5.381s  wall  5.394s   1037381 msg/s   288.6 words/msg
+execution book (kernel + ghosts)   cpu  4.405s  wall  4.416s   1267251 msg/s   260.9 words/msg
+mid-price lookup only (x n)        cpu  0.200s  wall  0.201s  27889972 msg/s    10.0 words/msg
+==========================================================
+Benchmarking file: data/AAPL/AAPL_2026-03-02.tvms
+==========================================================
+file data/AAPL/AAPL_2026-03-02.tvms: 2505787 messages (+0 initial orders)
+--- repetition 1
+decode (Bigarray -> records)       cpu  1.748s  wall  2.523s   1433804 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  2.095s  wall  2.099s   1196341 msg/s   266.6 words/msg
+kernel: extracted, LIST queue      cpu  2.873s  wall  2.880s    872081 msg/s   412.2 words/msg
+execution book (kernel + ghosts)   cpu  2.031s  wall  2.036s   1233680 msg/s   276.1 words/msg
+mid-price lookup only (x n)        cpu  0.075s  wall  0.075s  33619833 msg/s    10.0 words/msg
+--- repetition 2
+decode (Bigarray -> records)       cpu  1.208s  wall  1.210s   2075179 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  1.962s  wall  1.967s   1277156 msg/s   266.6 words/msg
+kernel: extracted, LIST queue      cpu  2.769s  wall  2.776s    904833 msg/s   412.2 words/msg
+execution book (kernel + ghosts)   cpu  2.020s  wall  2.025s   1240412 msg/s   276.1 words/msg
+mid-price lookup only (x n)        cpu  0.075s  wall  0.075s  33634273 msg/s    10.0 words/msg
+--- repetition 3
+decode (Bigarray -> records)       cpu  1.213s  wall  1.216s   2065244 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  1.961s  wall  1.966s   1277655 msg/s   266.6 words/msg
+kernel: extracted, LIST queue      cpu  2.735s  wall  2.741s    916348 msg/s   412.2 words/msg
+execution book (kernel + ghosts)   cpu  1.945s  wall  1.950s   1288214 msg/s   276.1 words/msg
+mid-price lookup only (x n)        cpu  0.073s  wall  0.074s  34125769 msg/s    10.0 words/msg
+==========================================================
+Benchmarking file: data/NVDA/NVDA_2026-03-02.tvms
+==========================================================
+file data/NVDA/NVDA_2026-03-02.tvms: 9078243 messages (+0 initial orders)
+--- repetition 1
+decode (Bigarray -> records)       cpu  6.239s  wall  9.627s   1455154 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  6.986s  wall  7.003s   1299477 msg/s   273.7 words/msg
+kernel: extracted, LIST queue      cpu 10.037s  wall 10.061s    904479 msg/s   439.5 words/msg
+execution book (kernel + ghosts)   cpu  6.909s  wall  6.926s   1313884 msg/s   283.3 words/msg
+mid-price lookup only (x n)        cpu  0.251s  wall  0.252s  36138351 msg/s    10.0 words/msg
+--- repetition 2
+decode (Bigarray -> records)       cpu  4.179s  wall  4.189s   2172478 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  6.802s  wall  6.819s   1334584 msg/s   273.7 words/msg
+kernel: extracted, LIST queue      cpu  9.725s  wall  9.748s    933516 msg/s   439.5 words/msg
+execution book (kernel + ghosts)   cpu  6.892s  wall  6.909s   1317217 msg/s   283.3 words/msg
+mid-price lookup only (x n)        cpu  0.252s  wall  0.252s  36043797 msg/s    10.0 words/msg
+--- repetition 3
+decode (Bigarray -> records)       cpu  4.185s  wall  4.195s   2169302 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  6.800s  wall  6.816s   1335119 msg/s   273.7 words/msg
+kernel: extracted, LIST queue      cpu  9.717s  wall  9.741s    934228 msg/s   439.5 words/msg
+execution book (kernel + ghosts)   cpu  6.906s  wall  6.923s   1314562 msg/s   283.3 words/msg
+mid-price lookup only (x n)        cpu  0.251s  wall  0.252s  36097829 msg/s    10.0 words/msg
+==========================================================
+Benchmarking file: data/GOOG/GOOG_2026-03-02.tvms
+==========================================================
+file data/GOOG/GOOG_2026-03-02.tvms: 3016804 messages (+0 initial orders)
+--- repetition 1
+decode (Bigarray -> records)       cpu  2.741s  wall  6.480s   1100546 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  2.366s  wall  2.372s   1274800 msg/s   271.5 words/msg
+kernel: extracted, LIST queue      cpu  3.570s  wall  3.579s    845049 msg/s   445.6 words/msg
+execution book (kernel + ghosts)   cpu  2.335s  wall  2.341s   1291982 msg/s   280.7 words/msg
+mid-price lookup only (x n)        cpu  0.085s  wall  0.086s  35357868 msg/s    10.0 words/msg
+--- repetition 2
+decode (Bigarray -> records)       cpu  1.407s  wall  1.410s   2144702 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  2.327s  wall  2.332s   1296637 msg/s   271.5 words/msg
+kernel: extracted, LIST queue      cpu  3.466s  wall  3.474s    870437 msg/s   445.6 words/msg
+execution book (kernel + ghosts)   cpu  2.362s  wall  2.367s   1277411 msg/s   280.7 words/msg
+mid-price lookup only (x n)        cpu  0.085s  wall  0.086s  35358282 msg/s    10.0 words/msg
+--- repetition 3
+decode (Bigarray -> records)       cpu  1.402s  wall  1.406s   2151264 msg/s    21.0 words/msg
+kernel: extracted, TREE queue      cpu  2.310s  wall  2.316s   1305838 msg/s   271.5 words/msg
+kernel: extracted, LIST queue      cpu  3.444s  wall  3.452s    875993 msg/s   445.6 words/msg
+execution book (kernel + ghosts)   cpu  2.340s  wall  2.346s   1289218 msg/s   280.7 words/msg
+mid-price lookup only (x n)        cpu  0.086s  wall  0.086s  35260338 msg/s    10.0 words/msg

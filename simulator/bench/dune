@@ -1,0 +1,36 @@
+(executable
+ (name bench)
+ (modules bench)
+
+ (libraries unix bigarray simulator_lib simulator_models list_kernel))
+
+(executable
+ (name pertype)
+ (modules pertype)
+ (libraries unix bigarray simulator_lib simulator_models extracted_queue))
+
+(executable
+ (name components)
+ (modules components)
+ (libraries simulator_models extracted_queue))
+
+(executable
+ (name qsplit)
+ (modules qsplit)
+ (libraries extracted_queue))
+
+(executable
+ (name decode)
+ (modules decode)
+ (libraries unix bigarray simulator_models simulator_lib))
+
+(executable
+ (name bench_ablation_head)
+ (modules bench_ablation_head ablation_baselines)
+ (libraries unix bigarray simulator_lib simulator_models list_kernel extracted_queue))
+
+
+(executable
+ (name bench_queue_estimator)
+ (modules bench_queue_estimator)
+ (libraries unix vms_strategies))

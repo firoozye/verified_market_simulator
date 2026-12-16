@@ -1,0 +1,3 @@
+(library
+ (name vms_engine)
+ (libraries simulator_models extracted_proofs extracted_queue vms_data))

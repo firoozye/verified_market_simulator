@@ -1,0 +1,46 @@
+=============================================================================================================================
+TABLE 2 (PRIMARY): FULL-DEPTH AAPL ABLATION (output_dense.bin, 5,582,652 msgs, 5 Rotated Repetitions)
+=============================================================================================================================
+Row    | Variant Description                    | Reps  | Median CPU  | IQR CPU   | Throughput     | E2E CPU    | Tax vs Base | Parity  
+-------------------------------------------------------------------------------------------------------------------------------------
+1      | machine ints; FMapAVL; boxed compare   | 5     | 381.2227s    | 1.4807s   |     14644 msg/s  | 384.1747s  | 71.28x      | N/A     
+2      | Inline Projections in Extraction       | 5     | 380.7209s    | 1.3497s   |     14663 msg/s  | 383.6219s  | 71.19x      | N/A     
+3a     | Native Maps + List Queue               | 5     | 17.6555s    | 0.0905s   |    316198 msg/s  | 20.7145s  |  3.30x      | N/A     
+3b     | Native Maps + O(S) Queue Delegation    | 5     |  8.9311s    | 0.0127s   |    625082 msg/s  | 11.8261s  |  1.67x      | N/A     
+4a     | AVL Tree Queue (Unguarded)             | 5     |  4.6346s    | 0.0370s   |   1204558 msg/s  |  7.7616s  |  0.87x      | PASS    
+4b     | AVL Tree Queue (Guarded)               | 5     |  5.9510s    | 0.0247s   |    938108 msg/s  |  9.0860s  |  1.11x      | PASS    
+4c     | Extracted List Queue (Reference)       | 5     |  5.8661s    | 0.1214s   |    951683 msg/s  |  8.9911s  |  1.10x      | PASS    
+5a     | Hand-written OCaml (O(n) Shift)        | 5     |  5.5457s    | 0.0304s   |   1006668 msg/s  |  8.6427s  |  1.04x      | PASS    
+5b     | Hand-written OCaml (O(S) Prefix)       | 5     |  5.3482s    | 0.0479s   |   1043837 msg/s  |  8.4692s  |  1.00x      | PASS    
+6      | Historical OCaml (Shift Bug)           | 5     |  6.7874s    | 0.0711s   |    822500 msg/s  | 10.9434s  |  1.27x      | N/A     
+-------------------------------------------------------------------------------------------------------------------------------------
+Reference Fair Baseline: Row 5b (5.3482s user CPU)
+Verified Tree Unguarded (4a) vs Baseline (5b): 0.867x (1.15x speedup)
+Verified Tree Guarded (4b) vs Baseline (5b): 1.113x (+11.3% overhead)
+Dynamic Guard Overhead (4b vs 4a): +28.4% (1.284x)
+Like-for-like List Extraction Tax (4c vs 5a): 1.058x
+=============================================================================================================================
+
+=============================================================================================================================
+CONTINUITY BENCHMARK: AAPL DEMO DATASET (demo_output.bin, 492,059 msgs, 5 Rotated Repetitions)
+=============================================================================================================================
+Row    | Variant Description                    | Reps  | Median CPU  | IQR CPU   | Throughput     | E2E CPU    | Tax vs Base | Parity  
+-------------------------------------------------------------------------------------------------------------------------------------
+1      | machine ints; FMapAVL; boxed compare   | 5     |  0.9711s    | 0.0144s   |    506722 msg/s  |  1.2321s  |  3.49x      | N/A     
+2      | Inline Projections in Extraction       | 5     |  0.9595s    | 0.0155s   |    512805 msg/s  |  1.2245s  |  3.45x      | N/A     
+3a     | Native Maps + List Queue               | 5     |  1.0027s    | 0.0154s   |    490748 msg/s  |  1.2767s  |  3.61x      | N/A     
+3b     | Native Maps + O(S) Queue Delegation    | 5     |  0.3703s    | 0.0131s   |   1328697 msg/s  |  0.6303s  |  1.33x      | N/A     
+4a     | AVL Tree Queue (Unguarded)             | 5     |  0.3121s    | 0.0058s   |   1576693 msg/s  |  0.5931s  |  1.12x      | N/A     
+4b     | AVL Tree Queue (Guarded)               | 5     |  0.4027s    | 0.0047s   |   1222012 msg/s  |  0.6777s  |  1.45x      | N/A     
+4c     | Extracted List Queue (Reference)       | 5     |  0.2954s    | 0.0073s   |   1665710 msg/s  |  0.5684s  |  1.06x      | N/A     
+5a     | Hand-written OCaml (O(n) Shift)        | 5     |  0.2781s    | 0.0108s   |   1769424 msg/s  |  0.5521s  |  1.00x      | N/A     
+5b     | Hand-written OCaml (O(S) Prefix)       | 5     |  0.2779s    | 0.0012s   |   1770608 msg/s  |  0.5599s  |  1.00x      | N/A     
+6      | Historical OCaml (Shift Bug)           | 5     |  0.2607s    | 0.0141s   |   1887236 msg/s  |  0.6047s  |  0.94x      | N/A     
+-------------------------------------------------------------------------------------------------------------------------------------
+Reference Fair Baseline: Row 5b (0.2779s user CPU)
+Verified Tree Unguarded (4a) vs Baseline (5b): 1.123x (0.89x speedup)
+Verified Tree Guarded (4b) vs Baseline (5b): 1.449x (+44.9% overhead)
+Dynamic Guard Overhead (4b vs 4a): +29.0% (1.290x)
+Like-for-like List Extraction Tax (4c vs 5a): 1.062x
+=============================================================================================================================
+

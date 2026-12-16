@@ -1,0 +1,149 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+
+\title{\textbf{Verified Market Simulator: University Lecture Walk-Through Guide}}
+\author{\textbf{Dr Nick Firoozye}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\tableofcontents
+\newpage
+
+\section{Walk-Through Overview}
+The goal of this 20-minute live code demonstration is to show students how to eliminate execution risk in high-frequency trading systems by replacing traditional dynamic testing with formal mathematical proof, without sacrificing sub-microsecond latency.
+
+Key educational takeaways:
+\begin{itemize}
+    \item Multicore parallel scaling using OCaml 5 lock-free atomic registers.
+    \item The necessity of functional purity and determinism for code verifiability.
+    \item Proving state-dependent invariants over arbitrary order lists using induction in Rocq (Coq).
+    \item Contrasting empirical unit testing with absolute mathematical correctness.
+\end{itemize}
+
+\section{Step 1: Lock-Free Shared Memory in OCaml 5 (5 Minutes)}
+Open the file \texttt{corridor\_protocol.ml} in the library directory. 
+
+Electronic trading systems must run across multiple CPU cores to scale. However, sharing price feeds and indicators across threads typically requires operating system mutexes (locks). Mutexes block thread execution and introduce microsecond-level scheduling jitter, which is unacceptable on high-frequency paths.
+
+Walk the students through the \texttt{corridor} record:
+\begin{verbatim}
+type corridor = {
+  mutable price : int;
+  mutable half_width : int;
+  mutable variance : int;
+}
+\end{verbatim}
+
+Standard mutable updates are not thread-safe. If one CPU core modifies these fields sequentially while another core reads them, a \textbf{torn read} will occur (e.g., reading the new price but the old variance), leading to corrupt strategy calculations.
+
+Show the solution in the main engine:
+\begin{itemize}
+    \item The entire record is wrapped inside an OCaml 5 \texttt{Atomic} reference:
+    \begin{verbatim}
+    let shared_corridor = Atomic.make (Corridor_protocol.create ())
+    \end{verbatim}
+    \item When the slow price-feed domain calculates new parameters, it allocates an updated immutable record on the minor heap and swaps the pointer in a single 64-bit atomic instruction:
+    \begin{verbatim}
+    Atomic.set shared_corridor new_record
+    \end{verbatim}
+    \item Reading threads access the pointer in a single clock cycle with zero locks:
+    \begin{verbatim}
+    let local_copy = Atomic.get shared_corridor
+    \end{verbatim}
+\end{itemize}
+
+This demonstrates how OCaml 5's removal of the Global Interpreter Lock (GIL) enables safe, lock-free parallel execution at hardware speeds.
+
+\section{Step 2: The Deterministic Risk Firewall (4 Minutes)}
+Open the file \texttt{risk\_gate.ml} in the library directory.
+
+The quoter must never violate inventory parameters, even if upstream alpha models produce faulty orders or overflow.
+
+Walk the class through the \texttt{check\_order\_size} function:
+\begin{verbatim}
+let check_order_size position size params =
+  if abs (position + size) <= params.max_position then
+    size
+  else
+    0
+\end{verbatim}
+
+Explain the logic: if the resulting position exceeds \texttt{max\_position}, the order size is immediately reduced to \texttt{0}, neutralizing it.
+
+Then, show the recursive sequence checker \texttt{process\_orders}:
+\begin{verbatim}
+let rec process_orders position sizes params =
+  match sizes with
+  | [] -> position
+  | sz :: rest ->
+      let next_pos = position + check_order_size position sz params in
+      process_orders next_pos rest params
+\end{verbatim}
+
+Explain that this simulates a stream of orders arriving at the exchange, checking and filtering each order dynamically.
+
+Emphasize to the class that these functions are \textbf{purely functional, side-effect-free, and deterministic}. Purity is the essential bridge to formal methods; because the functions contain no database lookups or network calls, they can be treated as pure mathematical equations.
+
+\section{Step 3: Formal Verification in Rocq/Coq (6 Minutes)}
+Open the files \texttt{RiskGate.v} and \texttt{SafetyProofs.v} in the proof directory.
+
+Show the class how the OCaml record and function definitions translate directly into type-theoretic definitions. Point out \texttt{Z} representing arbitrary-precision integers, preventing machine-level integer overflow bugs.
+
+Walk the class through the theorems:
+\begin{itemize}
+    \item \textbf{Single-Order Invariant}: \texttt{check\_order\_size\_bounds\_safe}
+\begin{verbatim}
+Theorem check_order_size_bounds_safe :
+  forall (pos size: Z) (params: Params.t),
+  Z.abs pos <= Params.max_position params ->
+  Z.abs (pos + (check_order_size pos size params))
+    <= Params.max_position params.
+\end{verbatim}
+    Explain that this asserts a state-dependent invariant: if the current position is within limits, the resulting position after the risk check is mathematically guaranteed to remain within limits.
+    Walk through the proof steps:
+    \begin{itemize}
+        \item \texttt{unfold check\_order\_size.}: Expands the function body.
+        \item \texttt{destruct (Z.leb ...) eqn:Hleb.}: Splits the proof into two logical cases (order accepted or rejected).
+        \item Explain how Coq solves both branches, proving the invariant holds for every possible integer input.
+    \end{itemize}
+    \item \textbf{Sequence-List Invariant}: \texttt{process\_orders\_bounds\_safe}
+\begin{verbatim}
+Theorem process_orders_bounds_safe :
+  forall (sizes : list Z) (pos : Z) (params : Params.t),
+  Z.abs pos <= Params.max_position params ->
+  Z.abs (process_orders pos sizes params)
+    <= Params.max_position params.
+\end{verbatim}
+    Explain that this extends the proof to list sequences. Show the induction tactic:
+    \begin{itemize}
+        \item \texttt{induction sizes as [| sz rest IH].}: Performs structural induction on the list.
+        \item Explain how Coq checks the base case (empty list \texttt{[]}) and uses the inductive hypothesis (\texttt{IH}) to prove that any arbitrary list of orders of any length is guaranteed to execute safely.
+    \end{itemize}
+\end{itemize}
+
+\section{Step 4: Verification vs. Empirical Testing (5 Minutes)}
+Open the file \texttt{test\_quoter.ml} in the test directory.
+
+Conclude the walkthrough by comparing unit testing to mathematical proof. Walk through the unit tests:
+\begin{verbatim}
+assert_equal 10 (check_order_size 90 10 params) "Should allow size 10";
+assert_equal 0 (check_order_size 95 10 params) "Should reject size 10";
+
+let sizes = [10; 20; 30; 50; (-20)] in
+let final_pos = process_orders 0 sizes params in
+assert_equal 40 final_pos "process_orders failed"
+\end{verbatim}
+
+Explain the key difference: the unit test validates a few discrete scenarios. While useful for checking compilation and sanity, testing cannot prove that the code is safe for the infinite set of possible integer inputs or order sequences.
+
+In contrast, the Rocq proof checks the code across the entire infinite parameter space of $\mathbb{Z}$ and arbitrary list lengths simultaneously. It guarantees that the compiled binary is structurally incapable of violating risk parameters under any conditions.
+
+\end{document}

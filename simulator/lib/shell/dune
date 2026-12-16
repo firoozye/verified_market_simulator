@@ -1,0 +1,5 @@
+(library
+ (name vms_shell)
+ (foreign_stubs (language c) (names affinity))
+ (flags (:standard -open Vms_engine -open Vms_data))
+ (libraries unix bigarray yojson simulator_models vms_engine vms_data))

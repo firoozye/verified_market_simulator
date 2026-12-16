@@ -1,0 +1,49 @@
+namespace src.binary_format.generated;
+
+enum EventType: uint8 {
+    UNKNOWN = 0,
+    SUBMIT_ORDER = 1,
+    CANCEL = 2,
+    DELETE = 3,
+    EXECUTE_HIDDEN = 5, 
+    CROSS_TRADE = 6,
+    TRADING_HALT = 7,
+}
+
+enum MessageDirection: int8 {
+    UNKNOWN = 0,
+    SELL = -1,
+    BUY = 1
+}
+
+struct Order {
+    id: uint64;
+    size: uint64;
+    price: int64;
+}
+
+struct Message {
+    order: Order;
+    time: uint64; // Nanoseconds since midnight
+    event_type: EventType;
+    direction: MessageDirection;
+}
+
+// AoS is superior since orders are 
+// the unit for initialising order book 
+table Snapshot {
+    asks: [Order];
+    bids: [Order];
+}
+
+table Metadata {
+    midnight_epoch: uint64; // Unix timestamp (seconds) for 00:00:00 of this trading day
+    initial_book: Snapshot;
+}
+
+// Represents one day of data
+table Frame {
+    message: Message;
+}
+
+root_type Frame;

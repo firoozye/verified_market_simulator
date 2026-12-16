@@ -1,0 +1,69 @@
+# Ablation Benchmark Build and Execution Provenance
+
+## Cluster Node Environment
+- SGE Host Node: saunders-608-22.local
+- CPU Architecture: x86_64, Intel(R) Xeon(R) Gold 5118 CPU @ 2.30GHz (pinned to CPU core 2 via taskset)
+- OS: Linux 5.15.0-138-generic #148-Ubuntu SMP
+- Execution Environment: Singularity Container docker://ubuntu:22.04 on cluster node
+- Build Host: Compiled on development workstation `edwin-jaynes` using opam OCaml 5.2.0, Dune 3.16, and Coq 8.19.2 (as the container image does not package dune) and shared to the cluster via NFS mount.
+- Coq Compiler: The Coq Proof Assistant, version 8.19.2 (compiled with OCaml 5.2.0)
+- OCaml Compiler: OCaml 5.2.0 (amd64, standard native code generator, flambda=false)
+
+## Dataset Checksums
+- `data/output_dense.bin` (5,582,652 messages, full-depth AAPL order book day):
+  sha256: a97e2e7987a896966a8791f5d75f3cac2be7cff2d9ac005136c04485a0afb466
+- `data/demo_output.bin` (492,059 messages, shallow 20-level AAPL day):
+  sha256: 7816ae80b92d33f6035786dea144263d161a5ab1d49b21950c0c779b6e7fb9cb
+
+## Executable Binaries in `_build_ablation/`
+All binaries were pre-built across git checkouts on `edwin-jaynes`:
+
+1. `bench_head.exe` (Rows 4a, 4b, 4c, 5a, 5b, 5c)
+   - Git Commit: main (cluster run executed at harness commit `bfaac7a`; current HEAD includes 5c baseline)
+   - SHA256: 96406263afa7d400054a5c3263b0c16b0ba48817ed8fcff3eaa83856307b3db6
+   - Variants implemented:
+     - 4a: Verified size-augmented AVL tree queue, unguarded hot path
+     - 4b: Verified size-augmented AVL tree queue, dynamic validity check guarded
+     - 4c: Verified extracted list queue (formal reference baseline)
+     - 5a: Hand-written native OCaml list engine with eager O(n) queue shift
+     - 5b: Hand-written native OCaml list engine with on-demand queue position prefix scan (fastest list baseline)
+     - 5c: Hand-written native OCaml size-augmented AVL tree queue (fair like-for-like baseline for 4a/4b)
+
+2. `row1.exe` (Row 1: Default extraction)
+   - Git Commit: ac1c330
+   - SHA256: 14f06ab08f21a8e1122ac2a8b83619337c7b938441cc1def2efb4b168ab4df36
+   - Features: Machine integers, FMapAVL balanced binary tree maps, boxed comparison
+
+3. `row2.exe` (Row 2: Inlined record projections)
+   - Git Commit: 8afcb02
+   - SHA256: 461b729d5eb3e7ea5876aedaa33c1859190565e88c068ee8ed2b1168bf95de29
+   - Features: Inlined field projections, quadratic naive List.rev on cancellation
+
+4. `row3a.exe` (Row 3a: Native maps + List queue)
+   - Git Commit: 1f00a5b
+   - SHA256: 2b3a16a6f7ed285fb51ba69968575ba9d2e30ba9bee56de06712f55c7435a561
+   - Features: Native OCaml Map module, unboxed comparisons, tail-recursive List.rev
+
+5. `row3b.exe` (Row 3b: Native maps + O(S) queue delegation)
+   - Git Commit: 7384e74
+   - SHA256: 297d861c1db540f0879d359b522efe4b393d6505d2bbcc95885292da0ecbc8e2
+   - Features: Hand-written O(S) queue shifting delegation in OCaml
+
+6. `row6.exe` (Row 6: Historical baseline with position bug)
+   - Git Commit: 35c2dc2 (c7a0c76~1)
+   - SHA256: c22ec977948e3f4e8b5dc93d4cf9d7ba0188500114e6f7272967ce3d526f7cca
+   - Features: Legacy hand-written matching engine skipping queue-position shifts on cancel
+
+## State Correctness and Parity Results
+See `data/logs/historical_parity.log` for the raw test outputs.
+
+- HEAD Variants (4a, 4b, 4c, 5a, 5b, 5c) on `output_dense.bin`:
+  - Resting Orders: 79,165 / 79,165 (100% bit-for-bit identical across all resting orders)
+  - Resting Book Queues: All bid and ask levels identical
+  - Position Change Stream: 5,582,652 deltas produced identical rolling hash `ba3d13a98d008ded`
+
+- Historical Variants (1, 2, 3a, 3b, 6) on `output_dense.bin`:
+  - Row 3a: PASS — 79,165 / 79,165 orders match, all bid and ask queue positions identical to Row 4c
+  - Row 3b: FAIL — 79,165 / 79,165 orders match, but bids and asks queue positions diverge due to unverified queue-shifting delegation
+  - Row 6: FAIL — 80,297 / 79,165 orders, levels and queue positions diverge (legacy matching engine)
+  - Rows 1 & 2: Identical queue logic to Row 3a (`filter_and_shift` in Coq); order book and queue positions match 3a and 4c bit for bit

@@ -1,0 +1,4 @@
+(library
+ (name vms_strategies)
+ (flags (:standard -open Vms_engine -open Vms_shell))
+ (libraries unix bigarray simulator_models vms_engine vms_shell))

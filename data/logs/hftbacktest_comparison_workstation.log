@@ -1,0 +1,26 @@
+=== VMS vs hftbacktest: full-depth AAPL day ===
+Date: Tue 27 Oct 17:42:57 UTC 2026
+Host: edwin-jaynes.cs.ucl.ac.uk  CPU:  Intel(R) Xeon(R) CPU E5-2630 v4 @ 2.20GHz  cores: 2
+VMS commit: e4602ac+hbt-interop
+hftbacktest: 2.4.4 (source clone 5f3ec40)
+Dataset SHA256: a97e2e7987a89696
+
+--- VMS final book (row 4a, extracted tree engine) ---
+DECODE: cpu 3.908s | wall 5.230s | 5582652 messages
+DUMP_BOOK_CSV: 79165 orders, 5767 bid levels, 4010 ask levels -> /home/firoozye/cluster_storage_clean/dev/hftbacktest_work/vms4a_{levels,orders}.csv
+PARITY: PASS (variant=4a orders=79165/79165 bids=true asks=true delta_hash=ba3d13a98d008ded/ba3d13a98d008ded)
+
+--- Conversion to hftbacktest events ---
+messages=5582652 events=5746297 unknown_target_reductions_dropped=0 -> /home/firoozye/cluster_storage_clean/dev/hftbacktest_work/aapl_dense_hbt.npz
+
+--- hftbacktest replay (HashMapMarketDepth + L3 FIFO queue model, no strategy) and book comparison ---
+levels: vms=9777 hftbacktest=9777 only_vms=0 only_hbt=0 volume_mismatch=0
+RUN: hftbacktest rep=1 cpu=5.543s wall=8.330s
+RUN: hftbacktest rep=2 cpu=5.381s wall=8.098s
+RUN: hftbacktest rep=3 cpu=5.283s wall=7.943s
+MEDIAN: cpu=5.381s over 3 reps
+
+--- VMS row 4a timing on the same host (engine loop only, decode excluded) ---
+RUN: variant=4a   cpu= 5.6740s wall= 5.9609s throughput=  983903 msg/s words/msg=251.5 major_gcs=3
+RUN: variant=4a   cpu= 5.2750s wall= 5.4810s throughput= 1058327 msg/s words/msg=251.5 major_gcs=3
+RUN: variant=4a   cpu= 5.2165s wall= 5.4674s throughput= 1070201 msg/s words/msg=251.5 major_gcs=3

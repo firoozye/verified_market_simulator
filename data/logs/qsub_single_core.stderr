@@ -1,0 +1,24 @@
+INFO:    Using cached SIF image
+Real: 2.386s | User: 0.771s | Sys: 0.201s
+INFO:    Using cached SIF image
+Real: 14.586s | User: 10.356s | Sys: 0.382s
+INFO:    Using cached SIF image
+Real: 11.954s | User: 6.851s | Sys: 0.305s
+INFO:    Converting OCI blobs to SIF format
+INFO:    Starting build...
+Getting image source signatures
+Copying blob sha256:98c4455a98982b35380ec62f90d5cf0edff02eeb4b3bb18595d871fdeb0c0c67
+Copying config sha256:e8df6c74f650ad385efe2e20103eca9b0ad50690fb3c63d49fa00762412bbf55
+Writing manifest to image destination
+Storing signatures
+2026/10/06 00:31:35  info unpack layer: sha256:98c4455a98982b35380ec62f90d5cf0edff02eeb4b3bb18595d871fdeb0c0c67
+INFO:    Creating SIF file...
+FATAL:   stat /home/firoozye/_build/default/simulator/bin/main.exe: no such file or directory
+Real: 14.851s | User: 23.615s | Sys: 1.399s
+INFO:    Using cached SIF image
+FATAL:   stat /home/firoozye/abo_research/dev/verified_market_simulator/_build/default/simulator/bin/main.exe: no such file or directory
+Real: 1.166s | User: 0.473s | Sys: 0.152s
+INFO:    Using cached SIF image
+Real: 9.435s | User: 7.073s | Sys: 0.351s
+INFO:    Using cached SIF image
+Real: 11.829s | User: 7.897s | Sys: 0.344s
