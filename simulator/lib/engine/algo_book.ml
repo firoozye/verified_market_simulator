@@ -103,6 +103,23 @@ let apply_queue_position_delta book (delta: queue_position_delta) =
        | None -> book
        | Some q -> { book with bids = PriceMap.add delta.price (update_queue q) book.bids })
 
+let find_order_remaining book order_id =
+  let rec find_in_map map =
+    let found = ref None in
+    PriceMap.iter (fun _ q ->
+      match !found with
+      | Some _ -> ()
+      | None ->
+          List.iter (fun o ->
+            if o.id = order_id then found := Some (max 0 (o.size - o.filled_size))
+          ) q
+    ) map;
+    !found
+  in
+  match find_in_map book.bids with
+  | Some _ as res -> res
+  | None -> find_in_map book.asks
+
 let cancel_order book msg =
   let update_queue q =
     List.filter_map (fun o ->

@@ -1,0 +1,302 @@
+"""End-to-end main.exe tests for two-clock replay, audits, and projections."""
+
+import argparse
+import csv
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+DEFAULT_MAIN_EXE = (
+    "/cs/research/fca/home0/firoozye/dev/verified_market_simulator/"
+    "_build/default/simulator/bin/main.exe"
+)
+
+
+def _run_strategy(mode: str):
+    stdin = sys.stdin.buffer
+    stdout = sys.stdout.buffer
+
+    def read_exact(n):
+        buf = b""
+        while len(buf) < n:
+            chunk = stdin.read(n - len(buf))
+            if not chunk:
+                return None
+            buf += chunk
+        return buf
+
+    step = 0
+    log_path = os.environ.get("VMS_OBS_LOG")
+    obs_log = open(log_path, "w") if log_path else None
+
+    while True:
+        state = read_exact(82)
+        if state is None:
+            break
+        (
+            et,
+            _side,
+            t_obs,
+            oid,
+            _sz,
+            px,
+            bb,
+            _bbv,
+            ba,
+            _bav,
+            pos,
+            _pnl,
+        ) = struct.unpack("<Bbqqqqqqqqqq", state)
+        if obs_log:
+            obs_log.write(f"{step},{et},{t_obs},{oid},{px},{bb},{ba},{pos}\n")
+        nf_raw = read_exact(4)
+        if nf_raw is None:
+            break
+        (nf,) = struct.unpack("<i", nf_raw)
+        if nf > 0:
+            read_exact(25 * nf)
+
+        actions = []
+        if mode == "paired_cancel":
+            if step == 0:
+                actions.append((1, 1, 9001, 10000, 100))
+            elif step == 1:
+                actions.append((2, 1, 9001, 10000, 100))
+        elif mode == "zero_delay_after_delete":
+            if step == 1:
+                actions.append((1, 1, 9002, 10000, 100))
+        elif mode == "dup_and_partial_eof":
+            if step == 0:
+                actions.append((1, 1, 9003, 10000, 100))
+            elif step == 2:
+                actions.append((2, 1, 9003, 10000, 80))
+            elif step == 3:
+                actions.append((2, 1, 9003, 10000, 60))
+
+        stdout.write(struct.pack("<i", len(actions)))
+        for a_et, a_side, a_oid, a_px, a_sz in actions:
+            stdout.write(struct.pack("<Bbqqq", a_et, a_side, a_oid, a_px, a_sz))
+        stdout.flush()
+        step += 1
+
+    if obs_log:
+        obs_log.close()
+    sys.exit(0)
+
+
+def write_tvms(path: str, msgs):
+    hdr = b"TVMS" + struct.pack("<BqII", 1, 0, 0, 0)
+    body = b"".join(struct.pack("<Bbqqqq", *m) for m in msgs)
+    with open(path, "wb") as f:
+        f.write(hdr + body)
+
+
+def run_main(
+    main_exe: str,
+    bin_path: str,
+    mode: str,
+    extra_args: list[str],
+    audit_path: str,
+    obs_log: str | None = None,
+):
+    if os.path.exists(audit_path):
+        os.remove(audit_path)
+    strat_cmd = f"{sys.executable} {os.path.abspath(__file__)} --strategy {mode}"
+    env = dict(os.environ)
+    if obs_log:
+        env["VMS_OBS_LOG"] = obs_log
+    elif "VMS_OBS_LOG" in env:
+        del env["VMS_OBS_LOG"]
+
+    cmd = [
+        main_exe,
+        bin_path,
+        "-audit-log",
+        audit_path,
+        "-strategy",
+        strat_cmd,
+    ] + extra_args
+    res = subprocess.run(cmd, capture_output=True, text=True, check=True, env=env)
+    m = re.search(r"Final Position:\s*(-?\d+)\s+shares", res.stdout)
+    assert m, f"Missing Final Position:\n{res.stdout}"
+    with open(audit_path, "r", newline="") as f:
+        rows = list(csv.reader(f))
+    return int(m.group(1)), rows
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--main-exe", default=DEFAULT_MAIN_EXE)
+    ap.add_argument("--strategy", default=None)
+    args = ap.parse_args()
+    if args.strategy is not None:
+        _run_strategy(args.strategy)
+
+    main_exe = args.main_exe
+    with tempfile.TemporaryDirectory() as tmp:
+        # 1. Paired fast vs slow cancel
+        b1 = os.path.join(tmp, "paired.bin")
+        write_tvms(
+            b1,
+            [
+                (1, 1, 900_000, 101, 100, 10000),
+                (1, 1, 1_100_000, 104, 10, 9900),
+                (1, 1, 1_950_000, 102, 100, 10000),
+                (4, 1, 1_980_000, 101, 100, 10000),
+                (4, 1, 2_000_000, 102, 100, 10000),
+                (1, -1, 3_000_000, 103, 50, 10100),
+            ],
+        )
+        pos_fast, rows_fast = run_main(
+            main_exe,
+            b1,
+            "paired_cancel",
+            [
+                "-feed-view",
+                "l3",
+                "-wakeup-us",
+                "0",
+                "-feed-latency-us",
+                "0",
+                "-latency-us",
+                "100",
+            ],
+            os.path.join(tmp, "a_fast.csv"),
+        )
+        assert pos_fast == 0 and len(rows_fast) == 1, (pos_fast, rows_fast)
+
+        pos_slow, rows_slow = run_main(
+            main_exe,
+            b1,
+            "paired_cancel",
+            [
+                "-feed-view",
+                "l3",
+                "-wakeup-us",
+                "0",
+                "-feed-latency-us",
+                "0",
+                "-latency-us",
+                "1000",
+            ],
+            os.path.join(tmp, "a_slow.csv"),
+        )
+        assert pos_slow == 100 and len(rows_slow) == 2, (pos_slow, rows_slow)
+        assert len(rows_slow[1]) == 6, f"CSV quoting broken: {rows_slow[1]}"
+        assert rows_slow[1][1] == "1100000" and rows_slow[1][3] == "2100000"
+        assert rows_slow[1][5] == "TooLateToCancel(oid=9001,filled=100)", rows_slow[1]
+
+        # 2. Zero-delay buy after ask deletion must NOT fill against deleted ask
+        b2 = os.path.join(tmp, "del_ask.bin")
+        write_tvms(
+            b2,
+            [
+                (1, -1, 500_000, 201, 100, 10000),
+                (3, -1, 1_000_000, 201, 100, 10000),
+                (1, 1, 2_000_000, 202, 10, 9900),
+            ],
+        )
+        pos_del, _ = run_main(
+            main_exe,
+            b2,
+            "zero_delay_after_delete",
+            [
+                "-feed-view",
+                "l3",
+                "-wakeup-us",
+                "0",
+                "-feed-latency-us",
+                "0",
+                "-latency-us",
+                "0",
+            ],
+            os.path.join(tmp, "a_del.csv"),
+        )
+        assert pos_del == 0, f"Zero-delay buy filled against deleted ask! {pos_del}"
+
+        # 3. PartialCancelTrimmed at EOF + duplicate cancel classification
+        b3 = os.path.join(tmp, "partial_dup.bin")
+        write_tvms(
+            b3,
+            [
+                (1, 1, 100_000, 301, 40, 10000),
+                (4, 1, 300_000, 301, 40, 10000),
+                (1, 1, 2_200_000, 302, 40, 10000),
+                (4, 1, 2_300_000, 302, 40, 10000),
+            ],
+        )
+        pos_pd, rows_pd = run_main(
+            main_exe,
+            b3,
+            "dup_and_partial_eof",
+            [
+                "-feed-view",
+                "l3",
+                "-wakeup-us",
+                "0",
+                "-feed-latency-us",
+                "0",
+                "-latency-us",
+                "2000",
+            ],
+            os.path.join(tmp, "a_pd.csv"),
+        )
+        assert pos_pd == 40, f"Expected 40 partial fill, got {pos_pd}"
+        assert len(rows_pd) == 3, rows_pd
+        assert all(len(r) == 6 for r in rows_pd), rows_pd
+        assert "PartialCancelTrimmed(oid=9003,req=80,rem=60)" in rows_pd[1][5]
+        assert "AlreadyCancelledOrInactive(oid=9003)" in rows_pd[2][5]
+
+        # 4. Top-N (topn:1 vs topn:2) and Conflated (conflated:1)
+        b4 = os.path.join(tmp, "multilevel.bin")
+        write_tvms(
+            b4,
+            [
+                (1, 1, 100_000, 401, 50, 10000),
+                (1, -1, 200_000, 402, 50, 10200),
+                (1, 1, 300_000, 403, 50, 9900),
+                (1, 1, 1_500_000, 404, 50, 10000),
+            ],
+        )
+        obs_t1 = os.path.join(tmp, "obs_t1.log")
+        obs_t2 = os.path.join(tmp, "obs_t2.log")
+        obs_cf = os.path.join(tmp, "obs_cf.log")
+        run_main(
+            main_exe,
+            b4,
+            "noop",
+            ["-feed-view", "topn:1", "-wakeup-us", "0"],
+            os.path.join(tmp, "a_t1.csv"),
+            obs_t1,
+        )
+        run_main(
+            main_exe,
+            b4,
+            "noop",
+            ["-feed-view", "topn:2", "-wakeup-us", "0"],
+            os.path.join(tmp, "a_t2.csv"),
+            obs_t2,
+        )
+        run_main(
+            main_exe,
+            b4,
+            "noop",
+            ["-feed-view", "conflated:1"],
+            os.path.join(tmp, "a_cf.csv"),
+            obs_cf,
+        )
+
+        n_t1 = sum(1 for _ in open(obs_t1))
+        n_t2 = sum(1 for _ in open(obs_t2))
+        cf_lines = [line.strip().split(",") for line in open(obs_cf) if line.strip()]
+        assert n_t1 == 3 and n_t2 == 4, (n_t1, n_t2)
+        assert [int(r[2]) for r in cf_lines] == [1_100_000, 2_100_000], cf_lines
+
+    print("TEST_REPLAY_LATENCY_E2E: ALL PASSED")
+
+
+if __name__ == "__main__":
+    main()

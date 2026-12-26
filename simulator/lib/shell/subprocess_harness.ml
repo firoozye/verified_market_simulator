@@ -42,6 +42,15 @@ let write_state t time_ns msg best_bid best_bid_vol best_ask best_ask_vol positi
   output_bytes t.oc buf;
   flush t.oc
 
+let write_projected_state t t_obs view msg best_bid best_bid_vol best_ask best_ask_vol position pnl =
+  let projected_msg =
+    match view with
+    | Latency_scheduler.L3 -> msg
+    | Latency_scheduler.EventL2 | Latency_scheduler.ConflatedL2 _ | Latency_scheduler.TopNL2 _ ->
+        { msg with order = { msg.order with id = 0 } }
+  in
+  write_state t t_obs projected_msg best_bid best_bid_vol best_ask best_ask_vol position pnl
+
 let write_fills t fills =
   let num_fills = List.length fills in
   let count_buf = Bytes.create 4 in

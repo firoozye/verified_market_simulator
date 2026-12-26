@@ -110,6 +110,9 @@ let process_new_algo_submit_order eb msg =
 
   ({ algo_book = !new_algo_book; market_book = eb.market_book; consumed_order_volume = !new_consumed }, List.rev !fills)
 
+let algo_order_remaining eb order_id =
+  Algo_book.find_order_remaining eb.algo_book order_id
+
 let process_new_algo_message eb msg =
   match msg.event_type with
   | Submit -> process_new_algo_submit_order eb msg

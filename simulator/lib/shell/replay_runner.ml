@@ -193,10 +193,40 @@ let run (config : Cli_config.t) =
   in
   let current_fills = ref [] in
   let next_wakeup_time = ref 0 in
-  let wakeup_interval = 1_000_000_000 in
+  let wakeup_interval =
+    match config.feed_view with
+    | Latency_scheduler.ConflatedL2 ns -> max 0 ns
+    | _ -> max 0 (config.wakeup_us * 1000)
+  in
   let total_slippage = ref 0 in
 
-  let pending_actions = ref [] in
+  let feed_lat_model =
+    match config.feed_latency_model with
+    | Some m -> m
+    | None -> Latency_scheduler.Deterministic (config.feed_latency_us * 1000)
+  in
+  let order_lat_model =
+    match config.order_latency_model with
+    | Some m -> m
+    | None -> Latency_scheduler.Deterministic (config.latency_us * 1000)
+  in
+  let sched = ref (
+    Latency_scheduler.create
+      ~feed_view:config.feed_view
+      ~feed_latency:feed_lat_model
+      ~order_latency:order_lat_model
+      ~seed:config.seed
+      ()
+  ) in
+  let submitted_algo_ids : (int, unit) Hashtbl.t = Hashtbl.create 256 in
+  let cancelled_algo_ids : (int, unit) Hashtbl.t = Hashtbl.create 256 in
+  let filled_by_id : (int, int) Hashtbl.t = Hashtbl.create 256 in
+  let record_fill_sizes fills =
+    List.iter (fun (r : Algo_book.executed_order_report) ->
+      let prev = match Hashtbl.find_opt filled_by_id r.order_id with Some v -> v | None -> 0 in
+      Hashtbl.replace filled_by_id r.order_id (prev + r.filled_size)
+    ) fills
+  in
 
   let get_mid_price (book : Market_book.t) =
     let best_ask = Market_book.best_ask book in
@@ -207,6 +237,122 @@ let run (config : Cli_config.t) =
     else 0
   in
 
+  let is_topn_visible book n px =
+    let rec has_px = function
+      | ap :: _ :: bp :: _ :: rest -> ap = px || bp = px || has_px rest
+      | _ -> false
+    in
+    has_px (Market_book.get_top_n_levels book n)
+  in
+
+  let apply_action (act_item : Models.message Latency_scheduler.scheduled) =
+    let action = act_item.payload in
+    let is_cancel = action.event_type = Cancel || action.event_type = Delete in
+    let conflict =
+      if not is_cancel then None
+      else
+        match Execution_book.algo_order_remaining !current_eb action.order.id with
+        | None ->
+            if Hashtbl.mem cancelled_algo_ids action.order.id then
+              Some (Latency_scheduler.AlreadyCancelledOrInactive { order_id = action.order.id })
+            else if Hashtbl.mem submitted_algo_ids action.order.id then
+              let fqty = match Hashtbl.find_opt filled_by_id action.order.id with Some v -> v | None -> 0 in
+              if fqty > 0 then
+                Some (Latency_scheduler.TooLateToCancel { order_id = action.order.id; filled_before_arrival = fqty })
+              else
+                Some (Latency_scheduler.AlreadyCancelledOrInactive { order_id = action.order.id })
+            else
+              Some (Latency_scheduler.UnknownOrderId { order_id = action.order.id })
+        | Some rem when action.event_type = Cancel && action.order.size > rem ->
+            Some (Latency_scheduler.PartialCancelTrimmed {
+              order_id = action.order.id;
+              requested_cancel = action.order.size;
+              remaining = rem;
+            })
+        | Some _ -> None
+    in
+    (match conflict with
+     | Some (Latency_scheduler.TooLateToCancel _ as c)
+     | Some (Latency_scheduler.AlreadyCancelledOrInactive _ as c)
+     | Some (Latency_scheduler.UnknownOrderId _ as c) ->
+         sched := Latency_scheduler.record_audit !sched {
+           engine_id = 0;
+           t_obs = act_item.origin_obs_ns;
+           last_seen_seq_exch = act_item.seq_exch;
+           t_exch_arr = act_item.deliver_ns;
+           view = config.feed_view;
+           conflict = Some c;
+         }
+     | _ ->
+         (match conflict with
+          | Some c ->
+              sched := Latency_scheduler.record_audit !sched {
+                engine_id = 0;
+                t_obs = act_item.origin_obs_ns;
+                last_seen_seq_exch = act_item.seq_exch;
+                t_exch_arr = act_item.deliver_ns;
+                view = config.feed_view;
+                conflict = Some c;
+              }
+          | None -> ());
+         if action.event_type = Submit then Hashtbl.replace submitted_algo_ids action.order.id ();
+         let mid_before = get_mid_price !current_eb.market_book in
+         let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
+         current_eb := new_eb;
+         if is_cancel && Execution_book.algo_order_remaining !current_eb action.order.id = None then
+           Hashtbl.replace cancelled_algo_ids action.order.id ();
+         record_fill_sizes algo_fills;
+         current_fills := List.rev_append algo_fills !current_fills;
+         List.iter (fun (report : Algo_book.executed_order_report) ->
+           let side_sign = if action.direction = Buy then 1 else -1 in
+           let slippage = side_sign * (report.price - mid_before) in
+           total_slippage := !total_slippage + (slippage * report.filled_size)
+         ) algo_fills)
+  in
+
+  let deliver_obs_frame t_obs seq_exch (f_msg, bb, bbv, ba, bav, pos, pnl, fills_snapshot) =
+    match sub_harness with
+    | Some h ->
+        Subprocess_harness.write_projected_state h t_obs config.feed_view f_msg bb bbv ba bav pos pnl;
+        Subprocess_harness.write_fills h fills_snapshot;
+        let actions = Subprocess_harness.read_actions h t_obs in
+        List.iter (fun (_, action) ->
+          let st', _ = Latency_scheduler.schedule_action !sched ~t_exch:t_obs ~t_obs ~last_seen_seq:seq_exch action in
+          sched := st'
+        ) actions
+    | None -> ()
+  in
+
+  let rec advance_pending ~up_to_ns =
+    let next_act = Latency_scheduler.next_action_deliver_ns !sched in
+    let next_feed = Latency_scheduler.next_feed_deliver_ns !sched in
+    let pick_act =
+      match next_act, next_feed with
+      | Some ta, Some tf when ta <= up_to_ns && ta <= tf -> Some ta
+      | Some ta, None when ta <= up_to_ns -> Some ta
+      | _ -> None
+    in
+    match pick_act with
+    | Some ta ->
+        let ready_acts, sched' = Latency_scheduler.pop_ready_actions !sched ~up_to_exch_ns:ta in
+        sched := sched';
+        List.iter apply_action ready_acts;
+        advance_pending ~up_to_ns
+    | None ->
+        (match next_feed with
+         | Some tf when tf <= up_to_ns ->
+             let ready_feeds, sched' = Latency_scheduler.pop_ready_feeds !sched ~up_to_obs_ns:tf in
+             sched := sched';
+             List.iter (fun (item : _ Latency_scheduler.scheduled) ->
+               deliver_obs_frame item.deliver_ns item.seq_exch item.payload
+             ) ready_feeds;
+             advance_pending ~up_to_ns
+         | _ -> ())
+  in
+
+  let last_conflated_msg : Models.message option ref = ref None in
+  let last_conflated_seq = ref 0 in
+
   while !offset + 34 <= size do
     let cur = !offset in
     let time_ns = Tvms.get_i64 buf (cur + 2) in
@@ -216,24 +362,30 @@ let run (config : Cli_config.t) =
       offset := size
     ) else (
       let msg = Tvms.read_message_at buf cur in
+      sched := Latency_scheduler.on_exchange_event !sched ~t_exch:time_ns;
 
-      let rec process_pending () =
-        match !pending_actions with
-        | (t_exec, action) :: rest when t_exec <= time_ns ->
-            let mid_before = get_mid_price !current_eb.market_book in
-            let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
-            current_eb := new_eb;
-            current_fills := List.rev_append algo_fills !current_fills;
-            List.iter (fun (report : Algo_book.executed_order_report) ->
-              let side_sign = if action.direction = Buy then 1 else -1 in
-              let slippage = side_sign * (report.price - mid_before) in
-              total_slippage := !total_slippage + (slippage * report.filled_size)
-            ) algo_fills;
-            pending_actions := rest;
-            process_pending ()
-        | _ -> ()
-      in
-      process_pending ();
+      (* Process any conflated bucket closes due before time_ns *)
+      (match config.feed_view with
+       | Latency_scheduler.ConflatedL2 bucket_ns when bucket_ns > 0 ->
+           if !next_wakeup_time = 0 then next_wakeup_time := time_ns + bucket_ns;
+           while !next_wakeup_time <= time_ns do
+             advance_pending ~up_to_ns:!next_wakeup_time;
+             (match !last_conflated_msg with
+              | Some cmsg ->
+                  let (ba, bav) = match Market_book.best_ask_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
+                  let (bb, bbv) = match Market_book.best_bid_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
+                  let fills_snap = List.rev !current_fills in
+                  current_fills := [];
+                  let payload = (cmsg, bb, bbv, ba, bav, !current_eb.algo_book.position, !current_eb.algo_book.pnl, fills_snap) in
+                  let st', _ = Latency_scheduler.schedule_feed !sched ~t_exch:!next_wakeup_time ~seq_exch:!last_conflated_seq payload in
+                  sched := st';
+                  last_conflated_msg := None
+              | None -> ());
+             next_wakeup_time := !next_wakeup_time + bucket_ns
+           done
+       | _ -> ());
+
+      advance_pending ~up_to_ns:time_ns;
       audit_message !current_eb.market_book msg;
       if time_ns < !last_time_ns then incr timestamp_anomalies;
       last_time_ns := time_ns;
@@ -246,35 +398,46 @@ let run (config : Cli_config.t) =
         if !next_wakeup_time = 0 then next_wakeup_time := time_ns;
 
         let mid_before = get_mid_price !current_eb.market_book in
+        let vis_before =
+          match config.feed_view with
+          | Latency_scheduler.TopNL2 n -> is_topn_visible !current_eb.market_book n msg.order.price
+          | _ -> true
+        in
 
-        if time_ns >= !next_wakeup_time then begin
-          (match sub_harness with
-           | Some h ->
-               let (best_ask, best_ask_vol) = match Market_book.best_ask_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
-               let (best_bid, best_bid_vol) = match Market_book.best_bid_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
-
-               Subprocess_harness.write_state h time_ns msg best_bid best_bid_vol best_ask best_ask_vol !current_eb.algo_book.position !current_eb.algo_book.pnl;
-               Subprocess_harness.write_fills h (List.rev !current_fills);
-               current_fills := [];
-
-               let actions = Subprocess_harness.read_actions h time_ns in
-               List.iter (fun (t_exec, action) ->
-                 pending_actions := List.sort (fun (t1, _) (t2, _) -> compare t1 t2) ((t_exec, action) :: !pending_actions)
-               ) actions
-           | None -> ());
-          next_wakeup_time := !next_wakeup_time + wakeup_interval;
-          if !next_wakeup_time <= time_ns then next_wakeup_time := time_ns + wakeup_interval
-        end;
-
+        (* Process source exchange event FIRST so its observation never precedes its own book update *)
         let (next_eb, market_fills, accepted) = Execution_book.safe_process_new_market_message !current_eb msg in
         if not accepted then rejected_by_type.(int_of_event_type msg.event_type) <- rejected_by_type.(int_of_event_type msg.event_type) + 1;
         current_eb := next_eb;
+        record_fill_sizes market_fills;
         current_fills := List.rev_append market_fills !current_fills;
         List.iter (fun (report : Algo_book.executed_order_report) ->
           let side_sign = if msg.direction = Buy then -1 else 1 in
           let slippage = side_sign * (report.price - mid_before) in
           total_slippage := !total_slippage + (slippage * report.filled_size)
         ) market_fills;
+
+        (match config.feed_view with
+         | Latency_scheduler.ConflatedL2 _ ->
+             last_conflated_msg := Some msg;
+             last_conflated_seq := !count
+         | _ ->
+             let vis_after =
+               match config.feed_view with
+               | Latency_scheduler.TopNL2 n -> vis_before || is_topn_visible !current_eb.market_book n msg.order.price
+               | _ -> true
+             in
+             if time_ns >= !next_wakeup_time && vis_after then begin
+               let (best_ask, best_ask_vol) = match Market_book.best_ask_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
+               let (best_bid, best_bid_vol) = match Market_book.best_bid_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
+               let fills_snap = List.rev !current_fills in
+               current_fills := [];
+               let payload = (msg, best_bid, best_bid_vol, best_ask, best_ask_vol, !current_eb.algo_book.position, !current_eb.algo_book.pnl, fills_snap) in
+               let st', _ = Latency_scheduler.schedule_feed !sched ~t_exch:time_ns ~seq_exch:!count payload in
+               sched := st';
+               advance_pending ~up_to_ns:time_ns;
+               next_wakeup_time := !next_wakeup_time + wakeup_interval;
+               if !next_wakeup_time <= time_ns then next_wakeup_time := time_ns + wakeup_interval
+             end);
 
         (match verify_buf with
          | Some v_buf ->
@@ -328,23 +491,23 @@ let run (config : Cli_config.t) =
   done;
   close_out out_ch;
 
-  let rec process_remaining_pending () =
-    match !pending_actions with
-    | (_, action) :: rest ->
-        let mid_before = get_mid_price !current_eb.market_book in
-        let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
-        current_eb := new_eb;
-        current_fills := List.rev_append algo_fills !current_fills;
-        List.iter (fun (report : Algo_book.executed_order_report) ->
-          let side_sign = if action.direction = Buy then 1 else -1 in
-          let slippage = side_sign * (report.price - mid_before) in
-          total_slippage := !total_slippage + (slippage * report.filled_size)
-        ) algo_fills;
-        pending_actions := rest;
-        process_remaining_pending ()
-    | _ -> ()
-  in
-  process_remaining_pending ();
+  (* Flush any remaining conflated bucket and all pending feeds/actions via unified event loop *)
+  (match config.feed_view, !last_conflated_msg with
+   | Latency_scheduler.ConflatedL2 _, Some cmsg ->
+       let (ba, bav) = match Market_book.best_ask_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
+       let (bb, bbv) = match Market_book.best_bid_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
+       let fills_snap = List.rev !current_fills in
+       current_fills := [];
+       let payload = (cmsg, bb, bbv, ba, bav, !current_eb.algo_book.position, !current_eb.algo_book.pnl, fills_snap) in
+       let st', _ = Latency_scheduler.schedule_feed !sched ~t_exch:!next_wakeup_time ~seq_exch:!last_conflated_seq payload in
+       sched := st';
+       last_conflated_msg := None
+   | _ -> ());
+  advance_pending ~up_to_ns:max_int;
+
+  (match config.audit_log with
+   | Some path -> Latency_scheduler.write_audit_csv path !sched
+   | None -> ());
 
   Printf.printf "Successfully matched %d messages completely functionally! EOF reached.\n" !count;
   print_audit_report ();
