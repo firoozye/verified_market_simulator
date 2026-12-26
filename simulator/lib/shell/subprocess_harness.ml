@@ -46,8 +46,15 @@ let write_projected_state t t_obs view msg best_bid best_bid_vol best_ask best_a
   let projected_msg =
     match view with
     | Latency_scheduler.L3 -> msg
-    | Latency_scheduler.EventL2 | Latency_scheduler.ConflatedL2 _ | Latency_scheduler.TopNL2 _ ->
+    | Latency_scheduler.EventL2 | Latency_scheduler.TopNL2 _ ->
         { msg with order = { msg.order with id = 0 } }
+    | Latency_scheduler.ConflatedL2 _ ->
+        {
+          event_type = CrossTrade;
+          direction = Buy;
+          time_ns = t_obs;
+          order = { id = 0; size = 0; price = 0 };
+        }
   in
   write_state t t_obs projected_msg best_bid best_bid_vol best_ask best_ask_vol position pnl
 

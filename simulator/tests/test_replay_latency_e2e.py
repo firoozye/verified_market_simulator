@@ -75,6 +75,9 @@ def _run_strategy(mode: str):
                 actions.append((2, 1, 9003, 10000, 80))
             elif step == 3:
                 actions.append((2, 1, 9003, 10000, 60))
+        elif mode == "eof_conflated_fill":
+            if step == 0:
+                actions.append((1, 1, 9004, 10000, 100))
 
         stdout.write(struct.pack("<i", len(actions)))
         for a_et, a_side, a_oid, a_px, a_sz in actions:
@@ -294,6 +297,93 @@ def main():
         cf_lines = [line.strip().split(",") for line in open(obs_cf) if line.strip()]
         assert n_t1 == 3 and n_t2 == 4, (n_t1, n_t2)
         assert [int(r[2]) for r in cf_lines] == [1_100_000, 2_100_000], cf_lines
+
+        # 5. EOF conflation bucket includes fills due by bucket close,
+        #    and identical closing books yield identical conflated frames
+        b5a = os.path.join(tmp, "cf_eof_a.bin")
+        b5b = os.path.join(tmp, "cf_eof_b.bin")
+        write_tvms(
+            b5a,
+            [
+                (1, -1, 100_000, 501, 100, 10000),
+                (1, 1, 1_200_000, 502, 50, 9900),
+            ],
+        )
+        write_tvms(
+            b5b,
+            [
+                (1, -1, 100_000, 501, 100, 10000),
+                (1, 1, 1_200_000, 502, 50, 9900),
+                (1, 1, 1_300_000, 503, 25, 9800),
+                (3, 1, 1_400_000, 503, 25, 9800),
+            ],
+        )
+        obs_cfa = os.path.join(tmp, "obs_cfa.log")
+        obs_cfb = os.path.join(tmp, "obs_cfb.log")
+        pos_cfa, _ = run_main(
+            main_exe,
+            b5a,
+            "eof_conflated_fill",
+            ["-feed-view", "conflated:1", "-latency-us", "500"],
+            os.path.join(tmp, "a_cfa.csv"),
+            obs_cfa,
+        )
+        pos_cfb, _ = run_main(
+            main_exe,
+            b5b,
+            "eof_conflated_fill",
+            ["-feed-view", "conflated:1", "-latency-us", "500"],
+            os.path.join(tmp, "a_cfb.csv"),
+            obs_cfb,
+        )
+        assert pos_cfa == 100 and pos_cfb == 100
+        rows_cfa = [line.strip().split(",") for line in open(obs_cfa) if line.strip()]
+        rows_cfb = [line.strip().split(",") for line in open(obs_cfb) if line.strip()]
+        assert rows_cfa == rows_cfb, (rows_cfa, rows_cfb)
+        assert int(rows_cfa[-1][7]) == 100, f"EOF bucket missed fill: {rows_cfa}"
+
+        # 6. Top-N (topn:2): deleting best ask exposes distinct level-2 prices
+        b6a = os.path.join(tmp, "top2_a.bin")
+        b6b = os.path.join(tmp, "top2_b.bin")
+        write_tvms(
+            b6a,
+            [
+                (1, -1, 100_000, 601, 50, 10100),
+                (1, -1, 200_000, 602, 50, 10200),
+                (1, -1, 300_000, 603, 50, 10400),
+                (3, -1, 400_000, 601, 50, 10100),
+            ],
+        )
+        write_tvms(
+            b6b,
+            [
+                (1, -1, 100_000, 601, 50, 10100),
+                (1, -1, 200_000, 602, 50, 10200),
+                (1, -1, 300_000, 603, 50, 10300),
+                (3, -1, 400_000, 601, 50, 10100),
+            ],
+        )
+        obs_t2a = os.path.join(tmp, "obs_t2a.log")
+        obs_t2b = os.path.join(tmp, "obs_t2b.log")
+        run_main(
+            main_exe,
+            b6a,
+            "noop",
+            ["-feed-view", "topn:2", "-wakeup-us", "0"],
+            os.path.join(tmp, "a_t2a.csv"),
+            obs_t2a,
+        )
+        run_main(
+            main_exe,
+            b6b,
+            "noop",
+            ["-feed-view", "topn:2", "-wakeup-us", "0"],
+            os.path.join(tmp, "a_t2b.csv"),
+            obs_t2b,
+        )
+        t2a_lines = open(obs_t2a).read().splitlines()
+        t2b_lines = open(obs_t2b).read().splitlines()
+        assert t2a_lines[-1] != t2b_lines[-1], (t2a_lines[-1], t2b_lines[-1])
 
     print("TEST_REPLAY_LATENCY_E2E: ALL PASSED")
 

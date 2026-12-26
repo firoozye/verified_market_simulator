@@ -398,6 +398,11 @@ let run (config : Cli_config.t) =
         if !next_wakeup_time = 0 then next_wakeup_time := time_ns;
 
         let mid_before = get_mid_price !current_eb.market_book in
+        let topn_before =
+          match config.feed_view with
+          | Latency_scheduler.TopNL2 n -> Some (Market_book.get_top_n_levels !current_eb.market_book n)
+          | _ -> None
+        in
         let vis_before =
           match config.feed_view with
           | Latency_scheduler.TopNL2 n -> is_topn_visible !current_eb.market_book n msg.order.price
@@ -420,13 +425,44 @@ let run (config : Cli_config.t) =
          | Latency_scheduler.ConflatedL2 _ ->
              last_conflated_msg := Some msg;
              last_conflated_seq := !count
+         | Latency_scheduler.TopNL2 n ->
+             let topn_after = Market_book.get_top_n_levels !current_eb.market_book n in
+             let changed = match topn_before with Some tb -> tb <> topn_after | None -> true in
+             let vis_after = vis_before || is_topn_visible !current_eb.market_book n msg.order.price in
+             if time_ns >= !next_wakeup_time && (vis_after || changed) then begin
+               let (best_ask, best_ask_vol) = match Market_book.best_ask_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
+               let (best_bid, best_bid_vol) = match Market_book.best_bid_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
+               let fills_snap = List.rev !current_fills in
+               current_fills := [];
+               let primary_payload = (msg, best_bid, best_bid_vol, best_ask, best_ask_vol, !current_eb.algo_book.position, !current_eb.algo_book.pnl, fills_snap) in
+               let st', _ = Latency_scheduler.schedule_feed !sched ~t_exch:time_ns ~seq_exch:!count primary_payload in
+               sched := st';
+               (* Also emit newly exposed visible levels (e.g. level 2..N after best deletion) *)
+               let rec emit_changed_levels prev_l cur_l lvl_idx =
+                 match prev_l, cur_l with
+                 | ap0 :: as0 :: bp0 :: bs0 :: pt, ap1 :: as1 :: bp1 :: bs1 :: ct ->
+                     if lvl_idx >= 2 && (ap0 <> ap1 || as0 <> as1) && ap1 > 0 then begin
+                       let lmsg = { event_type = Submit; direction = Sell; time_ns; order = { id = 0; price = ap1; size = as1 } } in
+                       let p = (lmsg, best_bid, best_bid_vol, best_ask, best_ask_vol, !current_eb.algo_book.position, !current_eb.algo_book.pnl, []) in
+                       let st2, _ = Latency_scheduler.schedule_feed !sched ~t_exch:time_ns ~seq_exch:!count p in
+                       sched := st2
+                     end;
+                     if lvl_idx >= 2 && (bp0 <> bp1 || bs0 <> bs1) && bp1 > 0 then begin
+                       let lmsg = { event_type = Submit; direction = Buy; time_ns; order = { id = 0; price = bp1; size = bs1 } } in
+                       let p = (lmsg, best_bid, best_bid_vol, best_ask, best_ask_vol, !current_eb.algo_book.position, !current_eb.algo_book.pnl, []) in
+                       let st2, _ = Latency_scheduler.schedule_feed !sched ~t_exch:time_ns ~seq_exch:!count p in
+                       sched := st2
+                     end;
+                     emit_changed_levels pt ct (lvl_idx + 1)
+                 | _ -> ()
+               in
+               (match topn_before with Some tb -> emit_changed_levels tb topn_after 1 | None -> ());
+               advance_pending ~up_to_ns:time_ns;
+               next_wakeup_time := !next_wakeup_time + wakeup_interval;
+               if !next_wakeup_time <= time_ns then next_wakeup_time := time_ns + wakeup_interval
+             end
          | _ ->
-             let vis_after =
-               match config.feed_view with
-               | Latency_scheduler.TopNL2 n -> vis_before || is_topn_visible !current_eb.market_book n msg.order.price
-               | _ -> true
-             in
-             if time_ns >= !next_wakeup_time && vis_after then begin
+             if time_ns >= !next_wakeup_time then begin
                let (best_ask, best_ask_vol) = match Market_book.best_ask_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
                let (best_bid, best_bid_vol) = match Market_book.best_bid_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
                let fills_snap = List.rev !current_fills in
@@ -491,9 +527,10 @@ let run (config : Cli_config.t) =
   done;
   close_out out_ch;
 
-  (* Flush any remaining conflated bucket and all pending feeds/actions via unified event loop *)
+  (* Flush any pending actions due by bucket close BEFORE capturing the final conflated snapshot *)
   (match config.feed_view, !last_conflated_msg with
    | Latency_scheduler.ConflatedL2 _, Some cmsg ->
+       advance_pending ~up_to_ns:!next_wakeup_time;
        let (ba, bav) = match Market_book.best_ask_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
        let (bb, bbv) = match Market_book.best_bid_opt !current_eb.market_book with Some pv -> pv | None -> (0, 0) in
        let fills_snap = List.rev !current_fills in
