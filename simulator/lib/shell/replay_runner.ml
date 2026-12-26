@@ -237,12 +237,16 @@ let run (config : Cli_config.t) =
     else 0
   in
 
-  let is_topn_visible book n px =
+  let is_topn_visible_list lvls px =
     let rec has_px = function
       | ap :: _ :: bp :: _ :: rest -> ap = px || bp = px || has_px rest
       | _ -> false
     in
-    has_px (Market_book.get_top_n_levels book n)
+    has_px lvls
+  in
+
+  let is_topn_visible book n px =
+    is_topn_visible_list (Market_book.get_top_n_levels book n) px
   in
 
   let apply_action (act_item : Models.message Latency_scheduler.scheduled) =
@@ -437,26 +441,30 @@ let run (config : Cli_config.t) =
                let primary_payload = (msg, best_bid, best_bid_vol, best_ask, best_ask_vol, !current_eb.algo_book.position, !current_eb.algo_book.pnl, fills_snap) in
                let st', _ = Latency_scheduler.schedule_feed !sched ~t_exch:time_ns ~seq_exch:!count primary_payload in
                sched := st';
-               (* Also emit newly exposed visible levels (e.g. level 2..N after best deletion) *)
-               let rec emit_changed_levels prev_l cur_l lvl_idx =
-                 match prev_l, cur_l with
-                 | ap0 :: as0 :: bp0 :: bs0 :: pt, ap1 :: as1 :: bp1 :: bs1 :: ct ->
-                     if lvl_idx >= 2 && (ap0 <> ap1 || as0 <> as1) && ap1 > 0 then begin
-                       let lmsg = { event_type = Submit; direction = Sell; time_ns; order = { id = 0; price = ap1; size = as1 } } in
-                       let p = (lmsg, best_bid, best_bid_vol, best_ask, best_ask_vol, !current_eb.algo_book.position, !current_eb.algo_book.pnl, []) in
-                       let st2, _ = Latency_scheduler.schedule_feed !sched ~t_exch:time_ns ~seq_exch:!count p in
-                       sched := st2
-                     end;
-                     if lvl_idx >= 2 && (bp0 <> bp1 || bs0 <> bs1) && bp1 > 0 then begin
-                       let lmsg = { event_type = Submit; direction = Buy; time_ns; order = { id = 0; price = bp1; size = bs1 } } in
-                       let p = (lmsg, best_bid, best_bid_vol, best_ask, best_ask_vol, !current_eb.algo_book.position, !current_eb.algo_book.pnl, []) in
-                       let st2, _ = Latency_scheduler.schedule_feed !sched ~t_exch:time_ns ~seq_exch:!count p in
-                       sched := st2
-                     end;
-                     emit_changed_levels pt ct (lvl_idx + 1)
-                 | _ -> ()
-               in
-               (match topn_before with Some tb -> emit_changed_levels tb topn_after 1 | None -> ());
+               (match topn_before with
+                | Some tb ->
+                    let rec emit_newly_exposed cur_l lvl_idx =
+                      match cur_l with
+                      | ap1 :: as1 :: bp1 :: bs1 :: ct ->
+                          if lvl_idx >= 2 && ap1 > 0 && ap1 <> msg.order.price
+                             && not (is_topn_visible_list tb ap1) then begin
+                            let lmsg = { event_type = Submit; direction = Sell; time_ns; order = { id = 0; price = ap1; size = as1 } } in
+                            let p = (lmsg, best_bid, best_bid_vol, best_ask, best_ask_vol, !current_eb.algo_book.position, !current_eb.algo_book.pnl, []) in
+                            let st2, _ = Latency_scheduler.schedule_feed !sched ~t_exch:time_ns ~seq_exch:!count p in
+                            sched := st2
+                          end;
+                          if lvl_idx >= 2 && bp1 > 0 && bp1 <> msg.order.price
+                             && not (is_topn_visible_list tb bp1) then begin
+                            let lmsg = { event_type = Submit; direction = Buy; time_ns; order = { id = 0; price = bp1; size = bs1 } } in
+                            let p = (lmsg, best_bid, best_bid_vol, best_ask, best_ask_vol, !current_eb.algo_book.position, !current_eb.algo_book.pnl, []) in
+                            let st2, _ = Latency_scheduler.schedule_feed !sched ~t_exch:time_ns ~seq_exch:!count p in
+                            sched := st2
+                          end;
+                          emit_newly_exposed ct (lvl_idx + 1)
+                      | _ -> ()
+                    in
+                    emit_newly_exposed topn_after 1
+                | None -> ());
                advance_pending ~up_to_ns:time_ns;
                next_wakeup_time := !next_wakeup_time + wakeup_interval;
                if !next_wakeup_time <= time_ns then next_wakeup_time := time_ns + wakeup_interval

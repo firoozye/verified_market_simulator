@@ -41,7 +41,7 @@ def _run_strategy(mode: str):
             _side,
             t_obs,
             oid,
-            _sz,
+            sz,
             px,
             bb,
             _bbv,
@@ -51,7 +51,7 @@ def _run_strategy(mode: str):
             _pnl,
         ) = struct.unpack("<Bbqqqqqqqqqq", state)
         if obs_log:
-            obs_log.write(f"{step},{et},{t_obs},{oid},{px},{bb},{ba},{pos}\n")
+            obs_log.write(f"{step},{et},{t_obs},{oid},{px},{bb},{ba},{pos},{sz}\n")
         nf_raw = read_exact(4)
         if nf_raw is None:
             break
@@ -384,6 +384,40 @@ def main():
         t2a_lines = open(obs_t2a).read().splitlines()
         t2b_lines = open(obs_t2b).read().splitlines()
         assert t2a_lines[-1] != t2b_lines[-1], (t2a_lines[-1], t2b_lines[-1])
+
+        # 7. Top-N (topn:2): visible level-2 add/cancel emits exact deltas only
+        b7 = os.path.join(tmp, "top2_lvl2_deltas.bin")
+        write_tvms(
+            b7,
+            [
+                (1, -1, 100_000, 701, 50, 10100),
+                (1, -1, 200_000, 702, 100, 10200),
+                (1, 1, 250_000, 703, 50, 9900),
+                (1, -1, 300_000, 704, 25, 10200),
+                (2, -1, 400_000, 702, 10, 10200),
+            ],
+        )
+        obs_t7 = os.path.join(tmp, "obs_t7.log")
+        run_main(
+            main_exe,
+            b7,
+            "noop",
+            ["-feed-view", "topn:2", "-wakeup-us", "0"],
+            os.path.join(tmp, "a_t7.csv"),
+            obs_t7,
+        )
+        l2_vol = 0
+        l2_history = []
+        for line in open(obs_t7).read().splitlines():
+            parts = [int(x) for x in line.split(",")]
+            et, px, sz = parts[1], parts[4], parts[8]
+            if px == 10200:
+                if et == 1:
+                    l2_vol += sz
+                elif et in (2, 3, 4):
+                    l2_vol -= sz
+                l2_history.append(l2_vol)
+        assert l2_history == [100, 125, 115], l2_history
 
     print("TEST_REPLAY_LATENCY_E2E: ALL PASSED")
 
