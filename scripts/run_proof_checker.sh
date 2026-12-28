@@ -11,7 +11,7 @@ dune build simulator/proofs/
 
 # Kernel-check the compiled theories and print the global context summary (-o).
 coqchk -o -R _build/default/simulator/proofs proofs \
-  proofs.ListBook proofs.MarketBookProofs proofs.MarketBook proofs.MachineInt proofs.SizeAugmentedQueueInvariants proofs.SizeAugmentedQueueFIFO proofs.SizeAugmentedQueueProofs proofs.Provenance proofs.DeltaSoundness proofs.TreeBook proofs.TreeRefinement proofs.UniqueSide proofs.ValidMessageDecider proofs.TotalEngine proofs.OverflowGuard proofs.TimePriority proofs.Assumptions proofs.AlgoBook \
+  proofs.ListBook proofs.MarketBookProofs proofs.MarketBook proofs.MachineInt proofs.SizeAugmentedQueueInvariants proofs.SizeAugmentedQueueFIFO proofs.SizeAugmentedQueueProofs proofs.Provenance proofs.DeltaSoundness proofs.TreeBook proofs.TreeRefinement proofs.UniqueSide proofs.ValidMessageDecider proofs.TotalEngine proofs.OverflowGuard proofs.TimePriority proofs.Assumptions proofs.AlgoBook proofs.CausalScheduler proofs.CausalSchedulerProofs proofs.CausalReplay proofs.CausalReplayProofs \
   2>&1 | sed -e "s|$(pwd -P)/||g" -e "s|$(pwd)/||g" > data/proof_checker_output.log
 
 echo "=== Coq Proof Checker Summary ==="

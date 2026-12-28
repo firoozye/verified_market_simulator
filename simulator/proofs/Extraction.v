@@ -11,6 +11,8 @@ Require Import proofs.TreeBook.
 Require Import proofs.TotalEngine.
 Require Import proofs.Provenance.
 Require Import proofs.AlgoBook.
+Require Import proofs.CausalScheduler.
+Require Import proofs.CausalReplay.
 
 Extraction Language OCaml.
 
@@ -114,3 +116,19 @@ Extract Inlined Constant TreeBook.tb_asks => "(fun (r : Models.book) -> r.asks)"
 Extraction "market_book_extracted.ml" TreeBook.tree_empty TreeBook.tree_get_next_queue_position TreeBook.tree_process_message TreeBook.tree_process_initial_order TreeBook.tree_get_top_n_levels TreeBook.tree_check_valid_message TreeBook.tree_check_cheap TotalEngine.tree_safe_process_message.
 Extraction "provenance_extracted.ml" Provenance.create_initial_chain Provenance.append_record.
 Extraction "algo_book_extracted.ml" AlgoBook.canonical_apply_delta AlgoBook.match_execution_single AlgoBook.match_execution_level.
+Extraction "causal_scheduler_extracted.ml"
+  CausalScheduler.safe_add_ns
+  CausalScheduler.create_sched
+  CausalScheduler.schedule_feed_at
+  CausalScheduler.schedule_feed_delay
+  CausalScheduler.schedule_action_at
+  CausalScheduler.schedule_action_delay
+  CausalScheduler.pop_ready_feeds
+  CausalScheduler.pop_ready_actions
+  CausalScheduler.next_feed_deliver_ns
+  CausalScheduler.next_action_deliver_ns
+  CausalScheduler.next_due
+  CausalReplay.is_cancel_event
+  CausalReplay.classify_action_conflict
+  CausalReplay.audit_action_step
+  CausalReplay.replay_step_audit.

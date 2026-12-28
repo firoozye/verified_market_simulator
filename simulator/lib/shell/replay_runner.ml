@@ -252,66 +252,35 @@ let run (config : Cli_config.t) =
   let apply_action (act_item : Models.message Latency_scheduler.scheduled) =
     let action = act_item.payload in
     let is_cancel = action.event_type = Cancel || action.event_type = Delete in
-    let conflict =
-      if not is_cancel then None
-      else
-        match Execution_book.algo_order_remaining !current_eb action.order.id with
-        | None ->
-            if Hashtbl.mem cancelled_algo_ids action.order.id then
-              Some (Latency_scheduler.AlreadyCancelledOrInactive { order_id = action.order.id })
-            else if Hashtbl.mem submitted_algo_ids action.order.id then
-              let fqty = match Hashtbl.find_opt filled_by_id action.order.id with Some v -> v | None -> 0 in
-              if fqty > 0 then
-                Some (Latency_scheduler.TooLateToCancel { order_id = action.order.id; filled_before_arrival = fqty })
-              else
-                Some (Latency_scheduler.AlreadyCancelledOrInactive { order_id = action.order.id })
-            else
-              Some (Latency_scheduler.UnknownOrderId { order_id = action.order.id })
-        | Some rem when action.event_type = Cancel && action.order.size > rem ->
-            Some (Latency_scheduler.PartialCancelTrimmed {
-              order_id = action.order.id;
-              requested_cancel = action.order.size;
-              remaining = rem;
-            })
-        | Some _ -> None
+    let status =
+      match Execution_book.algo_order_remaining !current_eb action.order.id with
+      | Some rem -> Latency_scheduler.LifeActive rem
+      | None ->
+          if Hashtbl.mem cancelled_algo_ids action.order.id then
+            Latency_scheduler.LifeCancelled
+          else if Hashtbl.mem submitted_algo_ids action.order.id then
+            let fqty = match Hashtbl.find_opt filled_by_id action.order.id with Some v -> v | None -> 0 in
+            Latency_scheduler.LifeFilled fqty
+          else
+            Latency_scheduler.LifeNotSubmitted
     in
-    (match conflict with
-     | Some (Latency_scheduler.TooLateToCancel _ as c)
-     | Some (Latency_scheduler.AlreadyCancelledOrInactive _ as c)
-     | Some (Latency_scheduler.UnknownOrderId _ as c) ->
-         sched := Latency_scheduler.record_audit !sched {
-           engine_id = 0;
-           t_obs = act_item.origin_obs_ns;
-           last_seen_seq_exch = act_item.seq_exch;
-           t_exch_arr = act_item.deliver_ns;
-           view = config.feed_view;
-           conflict = Some c;
-         }
-     | _ ->
-         (match conflict with
-          | Some c ->
-              sched := Latency_scheduler.record_audit !sched {
-                engine_id = 0;
-                t_obs = act_item.origin_obs_ns;
-                last_seen_seq_exch = act_item.seq_exch;
-                t_exch_arr = act_item.deliver_ns;
-                view = config.feed_view;
-                conflict = Some c;
-              }
-          | None -> ());
-         if action.event_type = Submit then Hashtbl.replace submitted_algo_ids action.order.id ();
-         let mid_before = get_mid_price !current_eb.market_book in
-         let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
-         current_eb := new_eb;
-         if is_cancel && Execution_book.algo_order_remaining !current_eb action.order.id = None then
-           Hashtbl.replace cancelled_algo_ids action.order.id ();
-         record_fill_sizes algo_fills;
-         current_fills := List.rev_append algo_fills !current_fills;
-         List.iter (fun (report : Algo_book.executed_order_report) ->
-           let side_sign = if action.direction = Buy then 1 else -1 in
-           let slippage = side_sign * (report.price - mid_before) in
-           total_slippage := !total_slippage + (slippage * report.filled_size)
-         ) algo_fills)
+    let sched', applied = Latency_scheduler.process_action_audit !sched ~engine_id:0 act_item status in
+    sched := sched';
+    if applied then (
+      if action.event_type = Submit then Hashtbl.replace submitted_algo_ids action.order.id ();
+      let mid_before = get_mid_price !current_eb.market_book in
+      let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
+      current_eb := new_eb;
+      if is_cancel && Execution_book.algo_order_remaining !current_eb action.order.id = None then
+        Hashtbl.replace cancelled_algo_ids action.order.id ();
+      record_fill_sizes algo_fills;
+      current_fills := List.rev_append algo_fills !current_fills;
+      List.iter (fun (report : Algo_book.executed_order_report) ->
+        let side_sign = if action.direction = Buy then 1 else -1 in
+        let slippage = side_sign * (report.price - mid_before) in
+        total_slippage := !total_slippage + (slippage * report.filled_size)
+      ) algo_fills
+    )
   in
 
   let deliver_obs_frame t_obs seq_exch (f_msg, bb, bbv, ba, bav, pos, pnl, fills_snapshot) =
@@ -320,38 +289,32 @@ let run (config : Cli_config.t) =
         Subprocess_harness.write_projected_state h t_obs config.feed_view f_msg bb bbv ba bav pos pnl;
         Subprocess_harness.write_fills h fills_snapshot;
         let actions = Subprocess_harness.read_actions h t_obs in
+        let seen_seq =
+          let s = Latency_scheduler.last_delivered_seq_exch !sched in
+          if s > 0 then s else seq_exch
+        in
         List.iter (fun (_, action) ->
-          let st', _ = Latency_scheduler.schedule_action !sched ~t_exch:t_obs ~t_obs ~last_seen_seq:seq_exch action in
+          let st', _ = Latency_scheduler.schedule_action !sched ~t_exch:t_obs ~t_obs ~last_seen_seq:seen_seq action in
           sched := st'
         ) actions
     | None -> ()
   in
 
   let rec advance_pending ~up_to_ns =
-    let next_act = Latency_scheduler.next_action_deliver_ns !sched in
-    let next_feed = Latency_scheduler.next_feed_deliver_ns !sched in
-    let pick_act =
-      match next_act, next_feed with
-      | Some ta, Some tf when ta <= up_to_ns && ta <= tf -> Some ta
-      | Some ta, None when ta <= up_to_ns -> Some ta
-      | _ -> None
-    in
-    match pick_act with
-    | Some ta ->
+    match Latency_scheduler.next_due !sched ~up_to_ns with
+    | Latency_scheduler.DueAction ta ->
         let ready_acts, sched' = Latency_scheduler.pop_ready_actions !sched ~up_to_exch_ns:ta in
         sched := sched';
         List.iter apply_action ready_acts;
         advance_pending ~up_to_ns
-    | None ->
-        (match next_feed with
-         | Some tf when tf <= up_to_ns ->
-             let ready_feeds, sched' = Latency_scheduler.pop_ready_feeds !sched ~up_to_obs_ns:tf in
-             sched := sched';
-             List.iter (fun (item : _ Latency_scheduler.scheduled) ->
-               deliver_obs_frame item.deliver_ns item.seq_exch item.payload
-             ) ready_feeds;
-             advance_pending ~up_to_ns
-         | _ -> ())
+    | Latency_scheduler.DueFeed tf ->
+        let ready_feeds, sched' = Latency_scheduler.pop_ready_feeds !sched ~up_to_obs_ns:tf in
+        sched := sched';
+        List.iter (fun (item : _ Latency_scheduler.scheduled) ->
+          deliver_obs_frame item.deliver_ns item.seq_exch item.payload
+        ) ready_feeds;
+        advance_pending ~up_to_ns
+    | Latency_scheduler.DueNone -> ()
   in
 
   let last_conflated_msg : Models.message option ref = ref None in

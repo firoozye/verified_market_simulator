@@ -49,6 +49,17 @@ type 'a scheduled = {
   payload : 'a;
 }
 
+type next_due_kind =
+  | DueAction of int
+  | DueFeed of int
+  | DueNone
+
+type lifecycle_status =
+  | LifeActive of int
+  | LifeFilled of int
+  | LifeCancelled
+  | LifeNotSubmitted
+
 type ('feed, 'act) t
 
 (** Overflow-safe non-negative delay addition (saturates at max_int). *)
@@ -78,13 +89,23 @@ val draw_order_latency_ns : ('feed, 'act) t -> t_exch:int -> int
 val schedule_feed : ('feed, 'act) t -> t_exch:int -> seq_exch:int -> 'feed -> ('feed, 'act) t * int
 val next_feed_deliver_ns : ('feed, 'act) t -> int option
 val pop_ready_feeds : ('feed, 'act) t -> up_to_obs_ns:int -> 'feed scheduled list * ('feed, 'act) t
+val last_delivered_seq_exch : ('feed, 'act) t -> int
+val next_due : ('feed, 'act) t -> up_to_ns:int -> next_due_kind
 
 val schedule_action : ('feed, 'act) t -> t_exch:int -> t_obs:int -> last_seen_seq:int -> 'act -> ('feed, 'act) t * int
 val next_action_deliver_ns : ('feed, 'act) t -> int option
 val pop_ready_actions : ('feed, 'act) t -> up_to_exch_ns:int -> 'act scheduled list * ('feed, 'act) t
 
+val process_action_audit :
+  ('feed, 'act) t ->
+  engine_id:int ->
+  Models.message scheduled ->
+  lifecycle_status ->
+  ('feed, 'act) t * bool
+
 val record_audit : ('feed, 'act) t -> audit_entry -> ('feed, 'act) t
 val audit_log : ('feed, 'act) t -> audit_entry list
+val full_audit_log : ('feed, 'act) t -> audit_entry list
 val string_of_feed_view : feed_view -> string
 val string_of_conflict : conflict_kind -> string
 val write_audit_csv : string -> ('feed, 'act) t -> unit

@@ -48,16 +48,26 @@ type stream_state = {
   burst_lambda : float;
 }
 
+module CS = Extracted_proofs.Causal_scheduler_extracted
+
+type next_due_kind =
+  | DueAction of int
+  | DueFeed of int
+  | DueNone
+
+type lifecycle_status =
+  | LifeActive of int
+  | LifeFilled of int
+  | LifeCancelled
+  | LifeNotSubmitted
+
 type ('feed, 'act) t = {
   feed_view : feed_view;
   preserve_feed_order : bool;
-  last_feed_deliver_ns : int;
-  next_feed_local_seq : int;
-  next_action_seq : int;
   feed_stream : stream_state;
   order_stream : stream_state;
-  feeds : 'feed scheduled list;
-  actions : 'act scheduled list;
+  core : ('feed, 'act) CS.sched_state;
+  full_audits_rev : audit_entry list;
   audits_rev : audit_entry list;
 }
 
@@ -81,9 +91,7 @@ let rec validate_latency_model = function
         invalid_arg "Latency_scheduler: Hawkes parameters must be finite and >= 0"
   | Custom _ -> ()
 
-let safe_add_ns base delta =
-  let d = max 0 delta in
-  if base >= 0 && base > max_int - d then max_int else base + d
+let safe_add_ns base delta = CS.safe_add_ns base delta
 
 let create ~feed_view ~feed_latency ~order_latency ?(preserve_feed_order = true) ?order_seed ~seed () =
   validate_latency_model feed_latency;
@@ -92,9 +100,6 @@ let create ~feed_view ~feed_latency ~order_latency ?(preserve_feed_order = true)
   {
     feed_view;
     preserve_feed_order;
-    last_feed_deliver_ns = min_int;
-    next_feed_local_seq = 0;
-    next_action_seq = 0;
     feed_stream = {
       model = feed_latency;
       rng = Random.State.make [| seed |];
@@ -107,8 +112,8 @@ let create ~feed_view ~feed_latency ~order_latency ?(preserve_feed_order = true)
       last_exch_ns = None;
       burst_lambda = 0.0;
     };
-    feeds = [];
-    actions = [];
+    core = CS.create_sched preserve_feed_order;
+    full_audits_rev = [];
     audits_rev = [];
   }
 
@@ -178,63 +183,94 @@ let draw_feed_latency_ns st ~t_exch =
 let draw_order_latency_ns st ~t_exch =
   draw_latency st.order_stream.rng ~t_exch ~burst_lambda:st.order_stream.burst_lambda st.order_stream.model
 
-let rec insert_sorted item = function
-  | [] -> [ item ]
-  | x :: xs as l ->
-      if item.deliver_ns < x.deliver_ns
-         || (item.deliver_ns = x.deliver_ns && item.local_seq < x.local_seq)
-      then item :: l
-      else x :: insert_sorted item xs
-
-let rec pop_ready up_to acc = function
-  | x :: xs when x.deliver_ns <= up_to -> pop_ready up_to (x :: acc) xs
-  | rest -> (List.rev acc, rest)
+let of_cs_sched (s : 'a CS.scheduled) : 'a scheduled =
+  {
+    deliver_ns = s.CS.sched_deliver_ns;
+    origin_obs_ns = s.CS.sched_origin_obs_ns;
+    seq_exch = s.CS.sched_seq_exch;
+    local_seq = s.CS.sched_local_seq;
+    payload = s.CS.sched_payload;
+  }
 
 let schedule_feed st ~t_exch ~seq_exch payload =
-  let raw_obs = safe_add_ns t_exch (draw_feed_latency_ns st ~t_exch) in
-  let t_obs =
-    if st.preserve_feed_order && st.last_feed_deliver_ns <> min_int then
-      max raw_obs st.last_feed_deliver_ns
-    else
-      raw_obs
-  in
-  let item = { deliver_ns = t_obs; origin_obs_ns = t_obs; seq_exch; local_seq = st.next_feed_local_seq; payload } in
-  ( {
-      st with
-      last_feed_deliver_ns = t_obs;
-      next_feed_local_seq = st.next_feed_local_seq + 1;
-      feeds = insert_sorted item st.feeds;
-    },
-    t_obs )
+  let delay = draw_feed_latency_ns st ~t_exch in
+  match CS.schedule_feed_delay st.core t_exch delay seq_exch payload with
+  | Some (core', t_obs) -> ({ st with core = core' }, t_obs)
+  | None -> invalid_arg "Latency_scheduler.schedule_feed: causal violation"
 
-let next_feed_deliver_ns st =
-  match st.feeds with x :: _ -> Some x.deliver_ns | [] -> None
+let next_feed_deliver_ns st = CS.next_feed_deliver_ns st.core
 
 let pop_ready_feeds st ~up_to_obs_ns =
-  let ready, rest = pop_ready up_to_obs_ns [] st.feeds in
-  (ready, { st with feeds = rest })
+  let ready, core' = CS.pop_ready_feeds st.core up_to_obs_ns in
+  (List.map of_cs_sched ready, { st with core = core' })
+
+let last_delivered_seq_exch st = st.core.CS.last_delivered_seq_exch
+
+let next_due st ~up_to_ns =
+  match CS.next_due st.core up_to_ns with
+  | CS.DueAction t -> DueAction t
+  | CS.DueFeed t -> DueFeed t
+  | CS.DueNone -> DueNone
 
 let schedule_action st ~t_exch ~t_obs ~last_seen_seq payload =
-  let t_arr = safe_add_ns t_obs (draw_order_latency_ns st ~t_exch) in
-  let item = { deliver_ns = t_arr; origin_obs_ns = t_obs; seq_exch = last_seen_seq; local_seq = st.next_action_seq; payload } in
-  ( {
-      st with
-      next_action_seq = st.next_action_seq + 1;
-      actions = insert_sorted item st.actions;
-    },
-    t_arr )
+  let delay = draw_order_latency_ns st ~t_exch in
+  let core_in =
+    if st.core.CS.last_delivered_seq_exch = 0 && last_seen_seq <> 0 then
+      { st.core with CS.last_delivered_seq_exch = last_seen_seq }
+    else st.core
+  in
+  match CS.schedule_action_delay core_in t_exch t_obs 0 delay payload with
+  | Some (core', t_arr) -> ({ st with core = core' }, t_arr)
+  | None -> invalid_arg "Latency_scheduler.schedule_action: causal violation"
 
-let next_action_deliver_ns st =
-  match st.actions with x :: _ -> Some x.deliver_ns | [] -> None
+let next_action_deliver_ns st = CS.next_action_deliver_ns st.core
 
 let pop_ready_actions st ~up_to_exch_ns =
-  let ready, rest = pop_ready up_to_exch_ns [] st.actions in
-  (ready, { st with actions = rest })
+  let ready, core' = CS.pop_ready_actions st.core up_to_exch_ns in
+  (List.map of_cs_sched ready, { st with core = core' })
+
+let to_cs_lifecycle = function
+  | LifeActive rem -> CS.LifeActive rem
+  | LifeFilled fqty -> CS.LifeFilled fqty
+  | LifeCancelled -> CS.LifeCancelled
+  | LifeNotSubmitted -> CS.LifeNotSubmitted
+
+let of_cs_conflict = function
+  | CS.TooLateToCancel (oid, fqty) -> TooLateToCancel { order_id = oid; filled_before_arrival = fqty }
+  | CS.PartialCancelTrimmed (oid, req, rem) -> PartialCancelTrimmed { order_id = oid; requested_cancel = req; remaining = rem }
+  | CS.AlreadyCancelledOrInactive oid -> AlreadyCancelledOrInactive { order_id = oid }
+  | CS.UnknownOrderId oid -> UnknownOrderId { order_id = oid }
+
+let process_action_audit st ~engine_id (act_item : Models.message scheduled) status =
+  let cs_item : Models.message CS.scheduled = {
+    CS.sched_occ_id = act_item.local_seq;
+    sched_deliver_ns = act_item.deliver_ns;
+    sched_exch_origin_ns = act_item.origin_obs_ns;
+    sched_origin_obs_ns = act_item.origin_obs_ns;
+    sched_decision_ns = act_item.origin_obs_ns;
+    sched_send_ns = act_item.origin_obs_ns;
+    sched_seq_exch = act_item.seq_exch;
+    sched_local_seq = act_item.local_seq;
+    sched_payload = act_item.payload;
+  } in
+  let cs_entry, applied = CS.audit_action_step engine_id cs_item (to_cs_lifecycle status) in
+  let conflict = Option.map of_cs_conflict cs_entry.CS.audit_conflict in
+  let entry = {
+    engine_id = cs_entry.CS.audit_engine_id;
+    t_obs = cs_entry.CS.audit_t_obs;
+    last_seen_seq_exch = cs_entry.CS.audit_last_seen_seq;
+    t_exch_arr = cs_entry.CS.audit_t_exch_arr;
+    view = st.feed_view;
+    conflict;
+  } in
+  let audits_rev' = match conflict with Some _ -> entry :: st.audits_rev | None -> st.audits_rev in
+  ({ st with full_audits_rev = entry :: st.full_audits_rev; audits_rev = audits_rev' }, applied)
 
 let record_audit st entry =
-  { st with audits_rev = entry :: st.audits_rev }
+  { st with full_audits_rev = entry :: st.full_audits_rev; audits_rev = entry :: st.audits_rev }
 
 let audit_log st = List.rev st.audits_rev
+let full_audit_log st = List.rev st.full_audits_rev
 
 let string_of_feed_view = function
   | L3 -> "L3"
