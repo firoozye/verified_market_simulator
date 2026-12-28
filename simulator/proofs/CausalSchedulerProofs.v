@@ -166,8 +166,26 @@ Proof.
     + reflexivity.
 Qed.
 
-(* No look-ahead / prefix noninterference:
-   Adding or modifying future events with deliver_ns > t cannot alter pop_ready t. *)
+(* Queue removal does not speculatively advance last_delivered_seq_exch;
+   per-frame ack_feed_delivery advances it one frame at a time. *)
+Theorem pop_ready_feeds_no_speculative_ack :
+  forall {F A : Type} (st : sched_state F A) (up_to : Z),
+  (snd (pop_ready_feeds st up_to)).(last_delivered_seq_exch) = st.(last_delivered_seq_exch) /\
+  (snd (pop_ready_feeds st up_to)).(max_delivered_seq_exch) = st.(max_delivered_seq_exch).
+Proof.
+  intros F A st up_to.
+  unfold pop_ready_feeds.
+  destruct (pop_ready up_to (feeds st)).
+  split; reflexivity.
+Qed.
+
+Theorem ack_feed_delivery_sets_last_seen :
+  forall {F A : Type} (st : sched_state F A) (seq : Z),
+  (ack_feed_delivery st seq).(last_delivered_seq_exch) = Some seq.
+Proof.
+  intros F A st seq. reflexivity.
+Qed.
+
 Theorem pop_ready_prefix_noninterference :
   forall {A : Type} (t : Z) (xs1 xs2 fut1 fut2 : list (scheduled A)),
   Forall (fun x => t < x.(sched_deliver_ns)) fut1 ->
@@ -179,6 +197,32 @@ Proof.
   rewrite (pop_ready_app_future t xs1 fut1 Hf1).
   rewrite (pop_ready_app_future t xs2 fut2 Hf2).
   exact Heq.
+Qed.
+
+Theorem prefix_delivered_seq_noninterference :
+  forall {F A : Type} (t : Z) (st1 st2 : sched_state F A) (fut1 fut2 : list (scheduled F)),
+  st1.(last_delivered_seq_exch) = st2.(last_delivered_seq_exch) ->
+  st1.(max_delivered_seq_exch) = st2.(max_delivered_seq_exch) ->
+  Forall (fun x => t < x.(sched_deliver_ns)) fut1 ->
+  Forall (fun x => t < x.(sched_deliver_ns)) fut2 ->
+  fst (pop_ready t st1.(feeds)) = fst (pop_ready t st2.(feeds)) ->
+  let ready1 := fst (pop_ready t (st1.(feeds) ++ fut1)) in
+  let ready2 := fst (pop_ready t (st2.(feeds) ++ fut2)) in
+  ready1 = ready2 /\
+  (fold_left (fun s f => ack_feed_delivery s f.(sched_seq_exch)) ready1 st1).(last_delivered_seq_exch) =
+  (fold_left (fun s f => ack_feed_delivery s f.(sched_seq_exch)) ready2 st2).(last_delivered_seq_exch).
+Proof.
+  intros F A t st1 st2 fut1 fut2 Hlast Hmax Hf1 Hf2 Hpref.
+  pose proof (pop_ready_prefix_noninterference t st1.(feeds) st2.(feeds) fut1 fut2 Hf1 Hf2 Hpref) as Hreq.
+  split; [exact Hreq|].
+  cbn zeta. rewrite Hreq.
+  remember (fst (pop_ready t (feeds st2 ++ fut2))) as r eqn:Er.
+  clear Hpref Hreq Hf1 Hf2 Er.
+  revert st1 st2 Hlast Hmax.
+  induction r as [|f rest IH]; intros st1 st2 Hlast Hmax.
+  - cbn [fold_left]. exact Hlast.
+  - cbn [fold_left]. apply IH; [reflexivity|].
+    cbn [ack_feed_delivery max_delivered_seq_exch]. rewrite Hmax. reflexivity.
 Qed.
 
 (* ========================================================================= *)

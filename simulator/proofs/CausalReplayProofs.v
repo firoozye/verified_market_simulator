@@ -16,18 +16,21 @@ Open Scope Z_scope.
 
 Theorem replay_step_audit_complete :
   forall engine_id item status audits_rev,
-  let '(audits', applied) := replay_step_audit engine_id item status audits_rev in
+  let '(audits', authorized) := replay_step_audit engine_id item status audits_rev in
   exists entry,
     audits' = entry :: audits_rev /\
     List.length audits' = S (List.length audits_rev) /\
     entry.(audit_occ_id) = item.(sched_occ_id) /\
     entry.(audit_engine_id) = engine_id /\
+    entry.(audit_order_id) = item.(sched_payload).(order_val).(id) /\
+    entry.(audit_action_type) = item.(sched_payload).(event_type_val) /\
+    entry.(audit_exch_origin_ns) = item.(sched_exch_origin_ns) /\
     entry.(audit_t_obs) = item.(sched_origin_obs_ns) /\
     entry.(audit_last_seen_seq) = item.(sched_seq_exch) /\
     entry.(audit_t_exch_arr) = item.(sched_deliver_ns) /\
-    (entry.(audit_conflict), entry.(audit_applied)) =
+    (entry.(audit_conflict), entry.(audit_authorized)) =
       classify_action_conflict item.(sched_payload) status /\
-    applied = entry.(audit_applied).
+    authorized = entry.(audit_authorized).
 Proof.
   intros engine_id item status audits_rev.
   unfold replay_step_audit, audit_action_step.
@@ -127,6 +130,35 @@ Proof.
     exact Hsafe.
 Qed.
 
+Theorem composed_causal_run_safe_and_complete :
+  forall engine_id evs st,
+  SafeTreeBook st.(rs_book) ->
+  List.length st.(rs_audits_rev) = st.(rs_action_count) ->
+  let st' := composed_causal_run engine_id st evs in
+  SafeTreeBook st'.(rs_book) /\
+  List.length st'.(rs_audits_rev) = st'.(rs_action_count).
+Proof.
+  intros engine_id evs.
+  induction evs as [|ev rest IH]; intros st Hsafe Hlen.
+  - cbn [composed_causal_run]. split; assumption.
+  - cbn [composed_causal_run].
+    apply IH.
+    + destruct ev as [msg | item status]; cbn [composed_causal_step].
+      * destruct (causal_market_step (rs_book st) msg) as [[tb' d] acc] eqn:Em.
+        cbn [rs_book].
+        pose proof (causal_market_step_preserves_safe_book (rs_book st) msg Hsafe) as Hs.
+        rewrite Em in Hs. exact Hs.
+      * destruct (replay_step_audit engine_id item status (rs_audits_rev st)) as [audits' auth].
+        exact Hsafe.
+    + destruct ev as [msg | item status]; cbn [composed_causal_step].
+      * destruct (causal_market_step (rs_book st) msg) as [[tb' d] acc].
+        exact Hlen.
+      * unfold replay_step_audit.
+        destruct (audit_action_step engine_id item status) as [entry auth].
+        cbn [rs_audits_rev rs_action_count List.length].
+        lia.
+Qed.
+
 (* ========================================================================= *)
 (* 4. Zero-latency equivalence                                               *)
 (* ========================================================================= *)
@@ -161,6 +193,31 @@ Proof.
   rewrite Hpres in H. cbn in H.
   injection H as _ <-.
   reflexivity.
+Qed.
+
+Theorem zero_delay_ordered_feed_immediate : forall {F A : Type}
+  (st st' : sched_state F A) (t_exch seq_exch t_obs : Z) (p : F),
+  t_exch <= MachineInt.max_int ->
+  match st.(last_feed_deliver_ns) with
+  | Some prev => prev <= t_exch
+  | None => True
+  end ->
+  schedule_feed_delay st t_exch 0 seq_exch p = Some (st', t_obs) ->
+  t_obs = t_exch.
+Proof.
+  intros F A st st' t_exch seq_exch t_obs p Hmax Hmono H.
+  unfold schedule_feed_delay in H.
+  change (0 <? 0) with false in H. cbn [orb] in H.
+  destruct (MachineInt.max_int <? t_exch) eqn:Hgt; [discriminate|].
+  rewrite safe_add_ns_zero in H.
+  rewrite Hgt, andb_false_r in H.
+  unfold schedule_feed_at in H.
+  rewrite Z.ltb_irrefl in H.
+  destruct (preserve_feed_order st).
+  - destruct (last_feed_deliver_ns st) as [prev|].
+    + injection H as _ <-. lia.
+    + injection H as _ <-. reflexivity.
+  - injection H as _ <-. reflexivity.
 Qed.
 
 Theorem zero_delay_action_immediate : forall {F A : Type}

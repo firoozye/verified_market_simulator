@@ -25,16 +25,24 @@ type conflict_kind =
   | PostOnlyCrossReject of { order_id : int; limit_price : int; touch_price : int }
 
 type audit_entry = {
+  occ_id : int;
   engine_id : int;
+  order_id : int;
+  action_type : Models.event_type;
+  exch_origin_ns : int;
   t_obs : int;
   last_seen_seq_exch : int;
   t_exch_arr : int;
   view : feed_view;
+  authorized : bool;
+  applied_to_book : bool;
   conflict : conflict_kind option;
 }
 
 type 'a scheduled = {
+  occ_id : int;
   deliver_ns : int;
+  exch_origin_ns : int;
   origin_obs_ns : int;
   seq_exch : int;
   local_seq : int;
@@ -185,7 +193,9 @@ let draw_order_latency_ns st ~t_exch =
 
 let of_cs_sched (s : 'a CS.scheduled) : 'a scheduled =
   {
+    occ_id = s.CS.sched_occ_id;
     deliver_ns = s.CS.sched_deliver_ns;
+    exch_origin_ns = s.CS.sched_exch_origin_ns;
     origin_obs_ns = s.CS.sched_origin_obs_ns;
     seq_exch = s.CS.sched_seq_exch;
     local_seq = s.CS.sched_local_seq;
@@ -204,7 +214,11 @@ let pop_ready_feeds st ~up_to_obs_ns =
   let ready, core' = CS.pop_ready_feeds st.core up_to_obs_ns in
   (List.map of_cs_sched ready, { st with core = core' })
 
+let ack_feed_delivery st ~seq_exch =
+  { st with core = CS.ack_feed_delivery st.core seq_exch }
+
 let last_delivered_seq_exch st = st.core.CS.last_delivered_seq_exch
+let max_delivered_seq_exch st = st.core.CS.max_delivered_seq_exch
 
 let next_due st ~up_to_ns =
   match CS.next_due st.core up_to_ns with
@@ -215,13 +229,19 @@ let next_due st ~up_to_ns =
 let schedule_action st ~t_exch ~t_obs ~last_seen_seq payload =
   let delay = draw_order_latency_ns st ~t_exch in
   let core_in =
-    if st.core.CS.last_delivered_seq_exch = 0 && last_seen_seq <> 0 then
-      { st.core with CS.last_delivered_seq_exch = last_seen_seq }
-    else st.core
+    match st.core.CS.last_delivered_seq_exch with
+    | Some _ -> st.core
+    | None -> CS.ack_feed_delivery st.core last_seen_seq
   in
   match CS.schedule_action_delay core_in t_exch t_obs 0 delay payload with
   | Some (core', t_arr) -> ({ st with core = core' }, t_arr)
   | None -> invalid_arg "Latency_scheduler.schedule_action: causal violation"
+
+let schedule_action_from_ack st ~t_exch ~t_obs payload =
+  let delay = draw_order_latency_ns st ~t_exch in
+  match CS.schedule_action_delay st.core t_exch t_obs 0 delay payload with
+  | Some (core', t_arr) -> ({ st with core = core' }, t_arr)
+  | None -> invalid_arg "Latency_scheduler.schedule_action_from_ack: causal violation"
 
 let next_action_deliver_ns st = CS.next_action_deliver_ns st.core
 
@@ -241,11 +261,11 @@ let of_cs_conflict = function
   | CS.AlreadyCancelledOrInactive oid -> AlreadyCancelledOrInactive { order_id = oid }
   | CS.UnknownOrderId oid -> UnknownOrderId { order_id = oid }
 
-let process_action_audit st ~engine_id (act_item : Models.message scheduled) status =
+let authorize_action st ~engine_id (act_item : Models.message scheduled) status =
   let cs_item : Models.message CS.scheduled = {
-    CS.sched_occ_id = act_item.local_seq;
+    CS.sched_occ_id = act_item.occ_id;
     sched_deliver_ns = act_item.deliver_ns;
-    sched_exch_origin_ns = act_item.origin_obs_ns;
+    sched_exch_origin_ns = act_item.exch_origin_ns;
     sched_origin_obs_ns = act_item.origin_obs_ns;
     sched_decision_ns = act_item.origin_obs_ns;
     sched_send_ns = act_item.origin_obs_ns;
@@ -253,18 +273,28 @@ let process_action_audit st ~engine_id (act_item : Models.message scheduled) sta
     sched_local_seq = act_item.local_seq;
     sched_payload = act_item.payload;
   } in
-  let cs_entry, applied = CS.audit_action_step engine_id cs_item (to_cs_lifecycle status) in
+  let cs_entry, authorized = CS.audit_action_step engine_id cs_item (to_cs_lifecycle status) in
   let conflict = Option.map of_cs_conflict cs_entry.CS.audit_conflict in
   let entry = {
+    occ_id = cs_entry.CS.audit_occ_id;
     engine_id = cs_entry.CS.audit_engine_id;
+    order_id = cs_entry.CS.audit_order_id;
+    action_type = cs_entry.CS.audit_action_type;
+    exch_origin_ns = cs_entry.CS.audit_exch_origin_ns;
     t_obs = cs_entry.CS.audit_t_obs;
     last_seen_seq_exch = cs_entry.CS.audit_last_seen_seq;
     t_exch_arr = cs_entry.CS.audit_t_exch_arr;
     view = st.feed_view;
+    authorized;
+    applied_to_book = false;
     conflict;
   } in
-  let audits_rev' = match conflict with Some _ -> entry :: st.audits_rev | None -> st.audits_rev in
-  ({ st with full_audits_rev = entry :: st.full_audits_rev; audits_rev = audits_rev' }, applied)
+  (entry, authorized)
+
+let commit_action_audit st entry ~applied_to_book =
+  let entry' = { entry with applied_to_book } in
+  let audits_rev' = match entry'.conflict with Some _ -> entry' :: st.audits_rev | None -> st.audits_rev in
+  { st with full_audits_rev = entry' :: st.full_audits_rev; audits_rev = audits_rev' }
 
 let record_audit st entry =
   { st with full_audits_rev = entry :: st.full_audits_rev; audits_rev = entry :: st.audits_rev }

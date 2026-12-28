@@ -5,8 +5,8 @@ Import ListNotations.
 Open Scope Z_scope.
 
 (* Pure deterministic two-clock causal scheduler.
-   Separates causal event ordering, temporal admissibility, delivered-prefix
-   tracking, and equal-time tie-breaking from unverified delay sampling and I/O. *)
+   Separates causal event ordering, temporal admissibility, per-frame delivery
+   acknowledgement, and equal-time tie-breaking from unverified delay sampling and I/O. *)
 
 Record scheduled (A : Type) : Type := mk_scheduled {
   sched_occ_id : Z;
@@ -62,7 +62,8 @@ Fixpoint pop_ready {A : Type} (up_to : Z) (xs : list (scheduled A)) : list (sche
 Record sched_state (F A : Type) : Type := mk_sched_state {
   preserve_feed_order : bool;
   last_feed_deliver_ns : option Z;
-  last_delivered_seq_exch : Z;
+  last_delivered_seq_exch : option Z;
+  max_delivered_seq_exch : option Z;
   next_occ_id : Z;
   next_feed_local_seq : Z;
   next_action_seq : Z;
@@ -74,6 +75,7 @@ Arguments mk_sched_state {F A}.
 Arguments preserve_feed_order {F A}.
 Arguments last_feed_deliver_ns {F A}.
 Arguments last_delivered_seq_exch {F A}.
+Arguments max_delivered_seq_exch {F A}.
 Arguments next_occ_id {F A}.
 Arguments next_feed_local_seq {F A}.
 Arguments next_action_seq {F A}.
@@ -83,7 +85,8 @@ Arguments actions {F A}.
 Definition create_sched {F A : Type} (preserve_order : bool) : sched_state F A :=
   {| preserve_feed_order := preserve_order;
      last_feed_deliver_ns := None;
-     last_delivered_seq_exch := 0;
+     last_delivered_seq_exch := None;
+     max_delivered_seq_exch := None;
      next_occ_id := 0;
      next_feed_local_seq := 0;
      next_action_seq := 0;
@@ -118,6 +121,7 @@ Definition schedule_feed_at {F A : Type}
       {| preserve_feed_order := st.(preserve_feed_order);
          last_feed_deliver_ns := Some t_obs;
          last_delivered_seq_exch := st.(last_delivered_seq_exch);
+         max_delivered_seq_exch := st.(max_delivered_seq_exch);
          next_occ_id := st.(next_occ_id) + 1;
          next_feed_local_seq := st.(next_feed_local_seq) + 1;
          next_action_seq := st.(next_action_seq);
@@ -133,6 +137,26 @@ Definition schedule_feed_delay {F A : Type}
     let t_obs_raw := safe_add_ns t_exch delay_ns in
     schedule_feed_at st t_exch t_obs_raw seq_exch payload.
 
+(* Per-frame delivery acknowledgement: advances visible sequence history
+   only after an individual frame is delivered to the strategy. *)
+Definition ack_feed_delivery {F A : Type}
+    (st : sched_state F A) (seq_exch : Z) : sched_state F A :=
+  let max' :=
+    match st.(max_delivered_seq_exch) with
+    | None => Some seq_exch
+    | Some m => Some (Z.max m seq_exch)
+    end
+  in
+  {| preserve_feed_order := st.(preserve_feed_order);
+     last_feed_deliver_ns := st.(last_feed_deliver_ns);
+     last_delivered_seq_exch := Some seq_exch;
+     max_delivered_seq_exch := max';
+     next_occ_id := st.(next_occ_id);
+     next_feed_local_seq := st.(next_feed_local_seq);
+     next_action_seq := st.(next_action_seq);
+     feeds := st.(feeds);
+     actions := st.(actions) |}.
+
 Definition schedule_action_at {F A : Type}
     (st : sched_state F A) (t_exch_origin t_obs t_decision t_send t_arr : Z) (payload : A)
     : option (sched_state F A * Z) :=
@@ -141,6 +165,12 @@ Definition schedule_action_at {F A : Type}
                       (andb (t_decision <=? t_send) (t_send <=? t_arr))))
   then None
   else
+    let seen_seq :=
+      match st.(last_delivered_seq_exch) with
+      | Some s => s
+      | None => -1
+      end
+    in
     let item :=
       {| sched_occ_id := st.(next_occ_id);
          sched_deliver_ns := t_arr;
@@ -148,7 +178,7 @@ Definition schedule_action_at {F A : Type}
          sched_origin_obs_ns := t_obs;
          sched_decision_ns := t_decision;
          sched_send_ns := t_send;
-         sched_seq_exch := st.(last_delivered_seq_exch);
+         sched_seq_exch := seen_seq;
          sched_local_seq := st.(next_action_seq);
          sched_payload := payload |}
     in
@@ -156,6 +186,7 @@ Definition schedule_action_at {F A : Type}
       {| preserve_feed_order := st.(preserve_feed_order);
          last_feed_deliver_ns := st.(last_feed_deliver_ns);
          last_delivered_seq_exch := st.(last_delivered_seq_exch);
+         max_delivered_seq_exch := st.(max_delivered_seq_exch);
          next_occ_id := st.(next_occ_id) + 1;
          next_feed_local_seq := st.(next_feed_local_seq);
          next_action_seq := st.(next_action_seq) + 1;
@@ -175,21 +206,17 @@ Definition schedule_action_delay {F A : Type}
     let t_arr := safe_add_ns t_send order_delay_ns in
     schedule_action_at st t_exch_origin t_obs t_decision t_send t_arr payload.
 
-Fixpoint max_seq_exch {F : Type} (cur : Z) (xs : list (scheduled F)) : Z :=
-  match xs with
-  | [] => cur
-  | x :: rest => max_seq_exch (Z.max cur x.(sched_seq_exch)) rest
-  end.
-
+(* Queue removal is separated from per-frame delivery acknowledgement:
+   pop_ready_feeds leaves last_delivered_seq_exch unchanged until ack_feed_delivery. *)
 Definition pop_ready_feeds {F A : Type}
     (st : sched_state F A) (up_to_obs_ns : Z)
     : list (scheduled F) * sched_state F A :=
   let '(ready, rest) := pop_ready up_to_obs_ns st.(feeds) in
-  let seen' := max_seq_exch st.(last_delivered_seq_exch) ready in
   (ready,
    {| preserve_feed_order := st.(preserve_feed_order);
       last_feed_deliver_ns := st.(last_feed_deliver_ns);
-      last_delivered_seq_exch := seen';
+      last_delivered_seq_exch := st.(last_delivered_seq_exch);
+      max_delivered_seq_exch := st.(max_delivered_seq_exch);
       next_occ_id := st.(next_occ_id);
       next_feed_local_seq := st.(next_feed_local_seq);
       next_action_seq := st.(next_action_seq);
@@ -204,6 +231,7 @@ Definition pop_ready_actions {F A : Type}
    {| preserve_feed_order := st.(preserve_feed_order);
       last_feed_deliver_ns := st.(last_feed_deliver_ns);
       last_delivered_seq_exch := st.(last_delivered_seq_exch);
+      max_delivered_seq_exch := st.(max_delivered_seq_exch);
       next_occ_id := st.(next_occ_id);
       next_feed_local_seq := st.(next_feed_local_seq);
       next_action_seq := st.(next_action_seq);

@@ -33,16 +33,24 @@ type conflict_kind =
   | PostOnlyCrossReject of { order_id : int; limit_price : int; touch_price : int }
 
 type audit_entry = {
+  occ_id : int;
   engine_id : int;
+  order_id : int;
+  action_type : Models.event_type;
+  exch_origin_ns : int;
   t_obs : int;
   last_seen_seq_exch : int;
   t_exch_arr : int;
   view : feed_view;
+  authorized : bool;
+  applied_to_book : bool;
   conflict : conflict_kind option;
 }
 
 type 'a scheduled = {
+  occ_id : int;
   deliver_ns : int;
+  exch_origin_ns : int;
   origin_obs_ns : int;
   seq_exch : int;
   local_seq : int;
@@ -89,19 +97,28 @@ val draw_order_latency_ns : ('feed, 'act) t -> t_exch:int -> int
 val schedule_feed : ('feed, 'act) t -> t_exch:int -> seq_exch:int -> 'feed -> ('feed, 'act) t * int
 val next_feed_deliver_ns : ('feed, 'act) t -> int option
 val pop_ready_feeds : ('feed, 'act) t -> up_to_obs_ns:int -> 'feed scheduled list * ('feed, 'act) t
-val last_delivered_seq_exch : ('feed, 'act) t -> int
+val ack_feed_delivery : ('feed, 'act) t -> seq_exch:int -> ('feed, 'act) t
+val last_delivered_seq_exch : ('feed, 'act) t -> int option
+val max_delivered_seq_exch : ('feed, 'act) t -> int option
 val next_due : ('feed, 'act) t -> up_to_ns:int -> next_due_kind
 
 val schedule_action : ('feed, 'act) t -> t_exch:int -> t_obs:int -> last_seen_seq:int -> 'act -> ('feed, 'act) t * int
+val schedule_action_from_ack : ('feed, 'act) t -> t_exch:int -> t_obs:int -> 'act -> ('feed, 'act) t * int
 val next_action_deliver_ns : ('feed, 'act) t -> int option
 val pop_ready_actions : ('feed, 'act) t -> up_to_exch_ns:int -> 'act scheduled list * ('feed, 'act) t
 
-val process_action_audit :
+val authorize_action :
   ('feed, 'act) t ->
   engine_id:int ->
   Models.message scheduled ->
   lifecycle_status ->
-  ('feed, 'act) t * bool
+  audit_entry * bool
+
+val commit_action_audit :
+  ('feed, 'act) t ->
+  audit_entry ->
+  applied_to_book:bool ->
+  ('feed, 'act) t
 
 val record_audit : ('feed, 'act) t -> audit_entry -> ('feed, 'act) t
 val audit_log : ('feed, 'act) t -> audit_entry list

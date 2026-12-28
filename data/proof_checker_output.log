@@ -44395,6 +44395,7 @@ Checking library: proofs.CausalScheduler
   checking cst:proofs.CausalScheduler.preserve_feed_order
   checking cst:proofs.CausalScheduler.last_feed_deliver_ns
   checking cst:proofs.CausalScheduler.last_delivered_seq_exch
+  checking cst:proofs.CausalScheduler.max_delivered_seq_exch
   checking cst:proofs.CausalScheduler.next_occ_id
   checking cst:proofs.CausalScheduler.next_feed_local_seq
   checking cst:proofs.CausalScheduler.next_action_seq
@@ -44403,9 +44404,9 @@ Checking library: proofs.CausalScheduler
   checking cst:proofs.CausalScheduler.create_sched
   checking cst:proofs.CausalScheduler.schedule_feed_at
   checking cst:proofs.CausalScheduler.schedule_feed_delay
+  checking cst:proofs.CausalScheduler.ack_feed_delivery
   checking cst:proofs.CausalScheduler.schedule_action_at
   checking cst:proofs.CausalScheduler.schedule_action_delay
-  checking cst:proofs.CausalScheduler.max_seq_exch
   checking cst:proofs.CausalScheduler.pop_ready_feeds
   checking cst:proofs.CausalScheduler.pop_ready_actions
   checking cst:proofs.CausalScheduler.next_feed_deliver_ns
@@ -63718,16 +63719,28 @@ Checking library: proofs.CausalReplay
   checking cst:proofs.CausalReplay.lifecycle_status_sind
   checking cst:proofs.CausalReplay.audit_occ_id
   checking cst:proofs.CausalReplay.audit_engine_id
+  checking cst:proofs.CausalReplay.audit_order_id
+  checking cst:proofs.CausalReplay.audit_action_type
+  checking cst:proofs.CausalReplay.audit_exch_origin_ns
   checking cst:proofs.CausalReplay.audit_t_obs
   checking cst:proofs.CausalReplay.audit_last_seen_seq
   checking cst:proofs.CausalReplay.audit_t_exch_arr
-  checking cst:proofs.CausalReplay.audit_applied
+  checking cst:proofs.CausalReplay.audit_authorized
   checking cst:proofs.CausalReplay.audit_conflict
   checking cst:proofs.CausalReplay.is_cancel_event
   checking cst:proofs.CausalReplay.classify_action_conflict
   checking cst:proofs.CausalReplay.audit_action_step
   checking cst:proofs.CausalReplay.replay_step_audit
   checking cst:proofs.CausalReplay.causal_market_step
+  checking cst:proofs.CausalReplay.replay_event_rect
+  checking cst:proofs.CausalReplay.replay_event_ind
+  checking cst:proofs.CausalReplay.replay_event_rec
+  checking cst:proofs.CausalReplay.replay_event_sind
+  checking cst:proofs.CausalReplay.rs_book
+  checking cst:proofs.CausalReplay.rs_audits_rev
+  checking cst:proofs.CausalReplay.rs_action_count
+  checking cst:proofs.CausalReplay.composed_causal_step
+  checking cst:proofs.CausalReplay.composed_causal_run
 Checking library: proofs.CausalSchedulerProofs
   checking module: proofs.CausalSchedulerProofs
   checking cst:proofs.CausalSchedulerProofs.sched_le
@@ -63741,7 +63754,10 @@ Checking library: proofs.CausalSchedulerProofs
   checking cst:proofs.CausalSchedulerProofs.sched_sorted_head_le_all
   checking cst:proofs.CausalSchedulerProofs.pop_ready_no_premature
   checking cst:proofs.CausalSchedulerProofs.pop_ready_app_future
+  checking cst:proofs.CausalSchedulerProofs.pop_ready_feeds_no_speculative_ack
+  checking cst:proofs.CausalSchedulerProofs.ack_feed_delivery_sets_last_seen
   checking cst:proofs.CausalSchedulerProofs.pop_ready_prefix_noninterference
+  checking cst:proofs.CausalSchedulerProofs.prefix_delivered_seq_noninterference
   checking cst:proofs.CausalSchedulerProofs.safe_add_ns_ge_base
   checking cst:proofs.CausalSchedulerProofs.FeedCausal
   checking cst:proofs.CausalSchedulerProofs.ActionCausal
@@ -63763,8 +63779,10 @@ Checking library: proofs.CausalReplayProofs
   checking cst:proofs.CausalReplayProofs.causal_market_step_preserves_safe_book
   checking cst:proofs.CausalReplayProofs.causal_market_run
   checking cst:proofs.CausalReplayProofs.causal_market_run_preserves_safe_book
+  checking cst:proofs.CausalReplayProofs.composed_causal_run_safe_and_complete
   checking cst:proofs.CausalReplayProofs.safe_add_ns_zero
   checking cst:proofs.CausalReplayProofs.zero_delay_feed_immediate
+  checking cst:proofs.CausalReplayProofs.zero_delay_ordered_feed_immediate
   checking cst:proofs.CausalReplayProofs.zero_delay_action_immediate
 Checking library: proofs.TimePriority
   checking module: proofs.TimePriority

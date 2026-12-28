@@ -264,13 +264,15 @@ let run (config : Cli_config.t) =
           else
             Latency_scheduler.LifeNotSubmitted
     in
-    let sched', applied = Latency_scheduler.process_action_audit !sched ~engine_id:0 act_item status in
-    sched := sched';
-    if applied then (
+    let base_entry, authorized = Latency_scheduler.authorize_action !sched ~engine_id:0 act_item status in
+    if not authorized then
+      sched := Latency_scheduler.commit_action_audit !sched base_entry ~applied_to_book:false
+    else (
       if action.event_type = Submit then Hashtbl.replace submitted_algo_ids action.order.id ();
       let mid_before = get_mid_price !current_eb.market_book in
       let (new_eb, algo_fills) = Execution_book.process_new_algo_message !current_eb action in
       current_eb := new_eb;
+      sched := Latency_scheduler.commit_action_audit !sched base_entry ~applied_to_book:true;
       if is_cancel && Execution_book.algo_order_remaining !current_eb action.order.id = None then
         Hashtbl.replace cancelled_algo_ids action.order.id ();
       record_fill_sizes algo_fills;
@@ -283,18 +285,19 @@ let run (config : Cli_config.t) =
     )
   in
 
-  let deliver_obs_frame t_obs seq_exch (f_msg, bb, bbv, ba, bav, pos, pnl, fills_snapshot) =
+  let deliver_obs_frame (item : _ Latency_scheduler.scheduled) =
+    let t_obs = item.deliver_ns in
+    let seq_exch = item.seq_exch in
+    let t_exch_origin = item.exch_origin_ns in
+    let (f_msg, bb, bbv, ba, bav, pos, pnl, fills_snapshot) = item.payload in
+    sched := Latency_scheduler.ack_feed_delivery !sched ~seq_exch;
     match sub_harness with
     | Some h ->
         Subprocess_harness.write_projected_state h t_obs config.feed_view f_msg bb bbv ba bav pos pnl;
         Subprocess_harness.write_fills h fills_snapshot;
         let actions = Subprocess_harness.read_actions h t_obs in
-        let seen_seq =
-          let s = Latency_scheduler.last_delivered_seq_exch !sched in
-          if s > 0 then s else seq_exch
-        in
         List.iter (fun (_, action) ->
-          let st', _ = Latency_scheduler.schedule_action !sched ~t_exch:t_obs ~t_obs ~last_seen_seq:seen_seq action in
+          let st', _ = Latency_scheduler.schedule_action_from_ack !sched ~t_exch:t_exch_origin ~t_obs action in
           sched := st'
         ) actions
     | None -> ()
@@ -311,7 +314,7 @@ let run (config : Cli_config.t) =
         let ready_feeds, sched' = Latency_scheduler.pop_ready_feeds !sched ~up_to_obs_ns:tf in
         sched := sched';
         List.iter (fun (item : _ Latency_scheduler.scheduled) ->
-          deliver_obs_frame item.deliver_ns item.seq_exch item.payload
+          deliver_obs_frame item
         ) ready_feeds;
         advance_pending ~up_to_ns
     | Latency_scheduler.DueNone -> ()

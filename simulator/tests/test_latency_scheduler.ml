@@ -118,11 +118,17 @@ let () =
         match Execution_book.algo_order_remaining !eb act.payload.order.id with
         | None when act.payload.event_type = Cancel || act.payload.event_type = Delete ->
             st := Latency_scheduler.record_audit !st {
+              occ_id = act.occ_id;
               engine_id = 0;
+              order_id = act.payload.order.id;
+              action_type = act.payload.event_type;
+              exch_origin_ns = act.exch_origin_ns;
               t_obs = 1500;
               last_seen_seq_exch = act.seq_exch;
               t_exch_arr = act.deliver_ns;
               view = Latency_scheduler.L3;
+              authorized = false;
+              applied_to_book = false;
               conflict = Some (Latency_scheduler.TooLateToCancel {
                 order_id = act.payload.order.id;
                 filled_before_arrival = !filled_9001;
@@ -217,5 +223,67 @@ let () =
   step_zero m4 None;
   assert (Market_book.get_top_n_levels !eb_sim.market_book 5 = Market_book.get_top_n_levels eb_ref.market_book 5);
   assert (!fills_sim = (f_ref1 @ f_ref2));
+
+  (* 7. Equal-time feed provenance: seq 41 and seq 42 both due at t_obs=1000.
+        pop_ready_feeds must NOT pre-advance last_delivered_seq_exch to 42;
+        per-frame ack_feed_delivery must tag response to 41 with 41. *)
+  let st_tie =
+    Latency_scheduler.create
+      ~feed_view:Latency_scheduler.L3
+      ~feed_latency:(Latency_scheduler.Deterministic 0)
+      ~order_latency:(Latency_scheduler.Deterministic 50)
+      ~seed:7
+      ()
+  in
+  assert (Latency_scheduler.last_delivered_seq_exch st_tie = None);
+  let st_tie, _ = Latency_scheduler.schedule_feed st_tie ~t_exch:1000 ~seq_exch:0 "seq0" in
+  let ready0, st_tie = Latency_scheduler.pop_ready_feeds st_tie ~up_to_obs_ns:1000 in
+  assert (List.length ready0 = 1);
+  assert (Latency_scheduler.last_delivered_seq_exch st_tie = None);
+  let st_tie = Latency_scheduler.ack_feed_delivery st_tie ~seq_exch:0 in
+  assert (Latency_scheduler.last_delivered_seq_exch st_tie = Some 0);
+
+  let st_tie, _ = Latency_scheduler.schedule_feed st_tie ~t_exch:1000 ~seq_exch:41 "seq41" in
+  let st_tie, _ = Latency_scheduler.schedule_feed st_tie ~t_exch:1000 ~seq_exch:42 "seq42" in
+  let ready_tie, st_tie = Latency_scheduler.pop_ready_feeds st_tie ~up_to_obs_ns:1000 in
+  assert (List.length ready_tie = 2);
+  assert (Latency_scheduler.last_delivered_seq_exch st_tie = Some 0);
+  let f41 = List.nth ready_tie 0 in
+  let f42 = List.nth ready_tie 1 in
+  let st_tie = Latency_scheduler.ack_feed_delivery st_tie ~seq_exch:f41.seq_exch in
+  let act41 = { event_type = Submit; direction = Buy; time_ns = 1000; order = { id = 7001; price = 10_000; size = 50 } } in
+  let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:f41.exch_origin_ns ~t_obs:1000 act41 in
+  let st_tie = Latency_scheduler.ack_feed_delivery st_tie ~seq_exch:f42.seq_exch in
+  let act42 = { event_type = Cancel; direction = Buy; time_ns = 1000; order = { id = 7001; price = 10_000; size = 80 } } in
+  let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:f42.exch_origin_ns ~t_obs:1000 act42 in
+  let acts_tie, st_tie = Latency_scheduler.pop_ready_actions st_tie ~up_to_exch_ns:1050 in
+  assert (List.length acts_tie = 2);
+  let a_first = List.nth acts_tie 0 in
+  let a_second = List.nth acts_tie 1 in
+  assert (a_first.seq_exch = 41 && a_second.seq_exch = 42);
+  assert (a_first.occ_id <> a_second.occ_id);
+  assert (a_first.occ_id = 3 && a_second.occ_id = 4);
+
+  (* 8. Complete audit retention + PartialCancelTrimmed against real remaining qty *)
+  let eb_aud = ref Execution_book.empty in
+  let e1, auth1 = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_first (Latency_scheduler.LifeNotSubmitted) in
+  assert auth1;
+  let eb_after_sub, _ = Execution_book.process_new_algo_message !eb_aud a_first.payload in
+  eb_aud := eb_after_sub;
+  let st_tie = Latency_scheduler.commit_action_audit st_tie e1 ~applied_to_book:true in
+  let rem_opt = Execution_book.algo_order_remaining !eb_aud 7001 in
+  assert (rem_opt = Some 50);
+  let e2, auth2 = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_second (Latency_scheduler.LifeActive 50) in
+  assert auth2;
+  let eb_after_cxl, _ = Execution_book.process_new_algo_message !eb_aud a_second.payload in
+  eb_aud := eb_after_cxl;
+  let st_tie = Latency_scheduler.commit_action_audit st_tie e2 ~applied_to_book:true in
+  let full_aud = Latency_scheduler.full_audit_log st_tie in
+  assert (List.length full_aud = 2);
+  let aud0 = List.nth full_aud 0 in
+  let aud1 = List.nth full_aud 1 in
+  assert (aud0.occ_id = 3 && aud0.authorized && aud0.applied_to_book && aud0.conflict = None);
+  assert (aud1.occ_id = 4 && aud1.authorized && aud1.applied_to_book);
+  assert (aud1.conflict = Some (Latency_scheduler.PartialCancelTrimmed { order_id = 7001; requested_cancel = 80; remaining = 50 }));
 
   Printf.printf "test_latency_scheduler: ALL PASSED\n"

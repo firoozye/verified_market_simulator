@@ -121,6 +121,7 @@ Extraction "causal_scheduler_extracted.ml"
   CausalScheduler.create_sched
   CausalScheduler.schedule_feed_at
   CausalScheduler.schedule_feed_delay
+  CausalScheduler.ack_feed_delivery
   CausalScheduler.schedule_action_at
   CausalScheduler.schedule_action_delay
   CausalScheduler.pop_ready_feeds
@@ -131,4 +132,5 @@ Extraction "causal_scheduler_extracted.ml"
   CausalReplay.is_cancel_event
   CausalReplay.classify_action_conflict
   CausalReplay.audit_action_step
-  CausalReplay.replay_step_audit.
+  CausalReplay.replay_step_audit
+  CausalReplay.causal_market_step.
