@@ -120,25 +120,40 @@ let find_order_remaining book order_id =
   | Some _ as res -> res
   | None -> find_in_map book.asks
 
+let find_order_at book ~order_id ~direction ~price =
+  let map = match direction with Buy -> book.bids | Sell -> book.asks in
+  match PriceMap.find_opt price map with
+  | None -> None
+  | Some q ->
+      (match List.find_opt (fun o -> o.id = order_id) q with
+       | Some o -> Some (max 0 (o.size - o.filled_size))
+       | None -> None)
+
+let resting_order_count book =
+  let count_map m = PriceMap.fold (fun _ q acc -> acc + List.length q) m 0 in
+  count_map book.bids + count_map book.asks
+
 let cancel_order book msg =
-  let update_queue q =
-    List.filter_map (fun o ->
-      if o.id = msg.order.id then
-        let new_size = max 0 ((o.size - o.filled_size) - msg.order.size) in
-        if new_size > 0 then Some { o with size = o.filled_size + new_size } else None
-      else
-        Some o
-    ) q
-  in
-  match msg.direction with
-  | Sell ->
-      (match PriceMap.find_opt msg.order.price book.asks with
-       | None -> book
-       | Some q -> { book with asks = PriceMap.add msg.order.price (update_queue q) book.asks })
-  | Buy ->
-      (match PriceMap.find_opt msg.order.price book.bids with
-       | None -> book
-       | Some q -> { book with bids = PriceMap.add msg.order.price (update_queue q) book.bids })
+  if msg.order.size <= 0 then book
+  else
+    let update_queue q =
+      List.filter_map (fun o ->
+        if o.id = msg.order.id then
+          let new_size = max 0 ((o.size - o.filled_size) - msg.order.size) in
+          if new_size > 0 then Some { o with size = o.filled_size + new_size } else None
+        else
+          Some o
+      ) q
+    in
+    match msg.direction with
+    | Sell ->
+        (match PriceMap.find_opt msg.order.price book.asks with
+         | None -> book
+         | Some q -> { book with asks = PriceMap.add msg.order.price (update_queue q) book.asks })
+    | Buy ->
+        (match PriceMap.find_opt msg.order.price book.bids with
+         | None -> book
+         | Some q -> { book with bids = PriceMap.add msg.order.price (update_queue q) book.bids })
 
 let delete_order book msg =
   let update_queue q = List.filter (fun o -> o.id <> msg.order.id) q in

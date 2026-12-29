@@ -23,6 +23,9 @@ type conflict_kind =
   | AlreadyCancelledOrInactive of { order_id : int }
   | UnknownOrderId of { order_id : int }
   | UnsupportedAction of { order_id : int }
+  | DuplicateOrderId of { order_id : int }
+  | InvalidQuantity of { order_id : int; qty : int }
+  | OrderSidePriceMismatch of { order_id : int }
   | PostOnlyCrossReject of { order_id : int; limit_price : int; touch_price : int }
 
 type audit_entry = {
@@ -69,6 +72,7 @@ type lifecycle_status =
   | LifeFilled of int
   | LifeCancelled
   | LifeNotSubmitted
+  | LifeSidePriceMismatch
 
 type ('feed, 'act) t = {
   feed_view : feed_view;
@@ -255,6 +259,7 @@ let to_cs_lifecycle = function
   | LifeFilled fqty -> CS.LifeFilled fqty
   | LifeCancelled -> CS.LifeCancelled
   | LifeNotSubmitted -> CS.LifeNotSubmitted
+  | LifeSidePriceMismatch -> CS.LifeSidePriceMismatch
 
 let of_cs_conflict = function
   | CS.TooLateToCancel (oid, fqty) -> TooLateToCancel { order_id = oid; filled_before_arrival = fqty }
@@ -262,6 +267,9 @@ let of_cs_conflict = function
   | CS.AlreadyCancelledOrInactive oid -> AlreadyCancelledOrInactive { order_id = oid }
   | CS.UnknownOrderId oid -> UnknownOrderId { order_id = oid }
   | CS.UnsupportedAction oid -> UnsupportedAction { order_id = oid }
+  | CS.DuplicateOrderId oid -> DuplicateOrderId { order_id = oid }
+  | CS.InvalidQuantity (oid, qty) -> InvalidQuantity { order_id = oid; qty }
+  | CS.OrderSidePriceMismatch oid -> OrderSidePriceMismatch { order_id = oid }
 
 let authorize_action st ~engine_id (act_item : Models.message scheduled) status =
   let cs_item : Models.message CS.scheduled = {
@@ -321,6 +329,12 @@ let string_of_conflict = function
       Printf.sprintf "UnknownOrderId(oid=%d)" order_id
   | UnsupportedAction { order_id } ->
       Printf.sprintf "UnsupportedAction(oid=%d)" order_id
+  | DuplicateOrderId { order_id } ->
+      Printf.sprintf "DuplicateOrderId(oid=%d)" order_id
+  | InvalidQuantity { order_id; qty } ->
+      Printf.sprintf "InvalidQuantity(oid=%d,qty=%d)" order_id qty
+  | OrderSidePriceMismatch { order_id } ->
+      Printf.sprintf "OrderSidePriceMismatch(oid=%d)" order_id
   | PostOnlyCrossReject { order_id; limit_price; touch_price } ->
       Printf.sprintf "PostOnlyCrossReject(oid=%d,px=%d,touch=%d)" order_id limit_price touch_price
 

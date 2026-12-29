@@ -63778,6 +63778,9 @@ Checking library: proofs.CausalReplayProofs
   checking cst:proofs.CausalReplayProofs.unknown_order_cannot_cancel
   checking cst:proofs.CausalReplayProofs.partial_cancel_trimmed_spec
   checking cst:proofs.CausalReplayProofs.non_cancel_action_applied
+  checking cst:proofs.CausalReplayProofs.duplicate_submit_rejected
+  checking cst:proofs.CausalReplayProofs.negative_cancel_rejected
+  checking cst:proofs.CausalReplayProofs.wrong_price_cancel_rejected
   checking cst:proofs.CausalReplayProofs.unsupported_action_rejected
   checking cst:proofs.CausalReplayProofs.causal_market_step_preserves_safe_book
   checking cst:proofs.CausalReplayProofs.causal_market_run

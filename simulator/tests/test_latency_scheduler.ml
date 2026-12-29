@@ -282,27 +282,69 @@ let () =
   assert applied_cxl;
   let st_tie = Latency_scheduler.commit_action_audit st_tie e2 ~applied_to_book:applied_cxl in
 
-  (* 9. Unsupported strategy action (ExecuteVisible) + authorized no-op Submit(size=0) *)
+  (* 9. Unsupported action, invalid negative/zero qty, duplicate active ID, and wrong-price cancel *)
   let act_unsup = { event_type = ExecuteVisible; direction = Buy; time_ns = 1000; order = { id = 7002; price = 10_000; size = 10 } } in
   let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:1000 ~t_obs:1000 act_unsup in
-  let act_noop = { event_type = Submit; direction = Buy; time_ns = 1000; order = { id = 7003; price = 10_000; size = 0 } } in
-  let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:1000 ~t_obs:1000 act_noop in
+  let act_zero_sub = { event_type = Submit; direction = Buy; time_ns = 1000; order = { id = 7003; price = 10_000; size = 0 } } in
+  let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:1000 ~t_obs:1000 act_zero_sub in
   let more_acts, st_tie = Latency_scheduler.pop_ready_actions st_tie ~up_to_exch_ns:1050 in
   assert (List.length more_acts = 2);
   let a_unsup = List.nth more_acts 0 in
-  let a_noop = List.nth more_acts 1 in
+  let a_zero = List.nth more_acts 1 in
   let e_unsup, auth_unsup = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_unsup Latency_scheduler.LifeNotSubmitted in
   assert (not auth_unsup);
   let st_tie = Latency_scheduler.commit_action_audit st_tie e_unsup ~applied_to_book:false in
-  let e_noop, auth_noop = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_noop Latency_scheduler.LifeNotSubmitted in
-  assert auth_noop;
-  let eb_noop, _, outcome_noop = Execution_book.process_new_algo_message_with_outcome !eb_aud a_noop.payload in
-  eb_aud := eb_noop;
-  assert (outcome_noop = Execution_book.AlgoNoOp);
-  let st_tie = Latency_scheduler.commit_action_audit st_tie e_noop ~applied_to_book:false in
+  let e_zero, auth_zero = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_zero Latency_scheduler.LifeNotSubmitted in
+  assert (not auth_zero);
+  let eb_zero, _, outcome_zero = Execution_book.process_new_algo_message_with_outcome !eb_aud a_zero.payload in
+  eb_aud := eb_zero;
+  assert (outcome_zero = Execution_book.AlgoNoOp);
+  let st_tie = Latency_scheduler.commit_action_audit st_tie e_zero ~applied_to_book:false in
+
+  (* Duplicate active Submit, negative Cancel, and wrong-price Cancel *)
+  let act_7004 = { event_type = Submit; direction = Buy; time_ns = 1000; order = { id = 7004; price = 10_000; size = 50 } } in
+  let eb_7004, _, out_7004 = Execution_book.process_new_algo_message_with_outcome !eb_aud act_7004 in
+  eb_aud := eb_7004;
+  assert (out_7004 <> Execution_book.AlgoNoOp);
+  assert (Execution_book.algo_resting_order_count !eb_aud = 1);
+  (* Second identical Submit must be rejected by both classifier and Execution_book *)
+  let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:1000 ~t_obs:1000 act_7004 in
+  let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:1000 ~t_obs:1000 { event_type = Cancel; direction = Buy; time_ns = 1000; order = { id = 7004; price = 10_000; size = -10 } } in
+  let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:1000 ~t_obs:1000 { event_type = Cancel; direction = Buy; time_ns = 1000; order = { id = 7004; price = 10_100; size = 80 } } in
+  let edge_acts, st_tie = Latency_scheduler.pop_ready_actions st_tie ~up_to_exch_ns:1050 in
+  assert (List.length edge_acts = 3);
+  let a_dup = List.nth edge_acts 0 in
+  let a_neg = List.nth edge_acts 1 in
+  let a_wp = List.nth edge_acts 2 in
+  let e_dup, auth_dup = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_dup (Latency_scheduler.LifeActive 50) in
+  assert (not auth_dup);
+  assert (e_dup.conflict = Some (Latency_scheduler.DuplicateOrderId { order_id = 7004 }));
+  let eb_dup, _, out_dup = Execution_book.process_new_algo_message_with_outcome !eb_aud a_dup.payload in
+  eb_aud := eb_dup;
+  assert (out_dup = Execution_book.AlgoNoOp);
+  assert (Execution_book.algo_resting_order_count !eb_aud = 1);
+  let st_tie = Latency_scheduler.commit_action_audit st_tie e_dup ~applied_to_book:false in
+
+  let e_neg, auth_neg = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_neg (Latency_scheduler.LifeActive 50) in
+  assert (not auth_neg);
+  assert (e_neg.conflict = Some (Latency_scheduler.InvalidQuantity { order_id = 7004; qty = -10 }));
+  let eb_neg, _, out_neg = Execution_book.process_new_algo_message_with_outcome !eb_aud a_neg.payload in
+  eb_aud := eb_neg;
+  assert (out_neg = Execution_book.AlgoNoOp);
+  assert (Execution_book.algo_order_remaining !eb_aud 7004 = Some 50);
+  let st_tie = Latency_scheduler.commit_action_audit st_tie e_neg ~applied_to_book:false in
+
+  let e_wp, auth_wp = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_wp Latency_scheduler.LifeSidePriceMismatch in
+  assert (not auth_wp);
+  assert (e_wp.conflict = Some (Latency_scheduler.OrderSidePriceMismatch { order_id = 7004 }));
+  let eb_wp, _, out_wp = Execution_book.process_new_algo_message_with_outcome !eb_aud a_wp.payload in
+  eb_aud := eb_wp;
+  assert (out_wp = Execution_book.AlgoNoOp);
+  assert (Execution_book.algo_order_remaining !eb_aud 7004 = Some 50);
+  let st_tie = Latency_scheduler.commit_action_audit st_tie e_wp ~applied_to_book:false in
 
   let full_aud = Latency_scheduler.full_audit_log st_tie in
-  assert (List.length full_aud = 4);
+  assert (List.length full_aud = 7);
   let aud0 = List.nth full_aud 0 in
   let aud1 = List.nth full_aud 1 in
   let aud2 = List.nth full_aud 2 in
@@ -312,7 +354,8 @@ let () =
   assert (aud1.conflict = Some (Latency_scheduler.PartialCancelTrimmed { order_id = 7001; requested_cancel = 80; remaining = 50 }));
   assert (aud2.occ_id = 5 && not aud2.authorized && not aud2.applied_to_book);
   assert (aud2.conflict = Some (Latency_scheduler.UnsupportedAction { order_id = 7002 }));
-  assert (aud3.occ_id = 6 && aud3.authorized && not aud3.applied_to_book && aud3.conflict = None);
+  assert (aud3.occ_id = 6 && not aud3.authorized && not aud3.applied_to_book);
+  assert (aud3.conflict = Some (Latency_scheduler.InvalidQuantity { order_id = 7003; qty = 0 }));
 
   (* 10. Reordered delivery: ack 42 then 41 -> last=41, max=42 *)
   let st_reord = Latency_scheduler.ack_feed_delivery st_tie ~seq_exch:42 in

@@ -53,58 +53,122 @@ Qed.
 
 Theorem filled_order_cannot_cancel : forall msg fqty,
   is_cancel_event msg.(event_type_val) = true ->
+  (msg.(event_type_val) = Cancel -> 0 < msg.(order_val).(size)) ->
   0 < fqty ->
   classify_action_conflict msg (LifeFilled fqty) =
   (Some (TooLateToCancel msg.(order_val).(id) fqty), false).
 Proof.
-  intros msg fqty Hc Hf.
+  intros msg fqty Hc Hpos Hf.
   unfold classify_action_conflict.
-  rewrite (is_cancel_supported _ Hc), Hc. cbn [negb].
-  destruct (0 <? fqty) eqn:Hlt; [reflexivity|].
-  rewrite Z.ltb_ge in Hlt. lia.
+  destruct (event_type_val msg) eqn:Hev; try discriminate.
+  - cbn.
+    assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; apply Hpos; reflexivity).
+    rewrite Hgt.
+    destruct (0 <? fqty) eqn:Hlt; [reflexivity | rewrite Z.ltb_ge in Hlt; lia].
+  - cbn.
+    destruct (0 <? fqty) eqn:Hlt; [reflexivity | rewrite Z.ltb_ge in Hlt; lia].
 Qed.
 
 Theorem cancelled_order_cannot_cancel : forall msg,
   is_cancel_event msg.(event_type_val) = true ->
+  (msg.(event_type_val) = Cancel -> 0 < msg.(order_val).(size)) ->
   classify_action_conflict msg LifeCancelled =
   (Some (AlreadyCancelledOrInactive msg.(order_val).(id)), false).
 Proof.
-  intros msg Hc.
+  intros msg Hc Hpos.
   unfold classify_action_conflict.
-  rewrite (is_cancel_supported _ Hc), Hc. reflexivity.
+  destruct (event_type_val msg) eqn:Hev; try discriminate.
+  - cbn.
+    assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; apply Hpos; reflexivity).
+    rewrite Hgt. reflexivity.
+  - reflexivity.
 Qed.
 
 Theorem unknown_order_cannot_cancel : forall msg,
   is_cancel_event msg.(event_type_val) = true ->
+  (msg.(event_type_val) = Cancel -> 0 < msg.(order_val).(size)) ->
   classify_action_conflict msg LifeNotSubmitted =
   (Some (UnknownOrderId msg.(order_val).(id)), false).
 Proof.
-  intros msg Hc.
+  intros msg Hc Hpos.
   unfold classify_action_conflict.
-  rewrite (is_cancel_supported _ Hc), Hc. reflexivity.
+  destruct (event_type_val msg) eqn:Hev; try discriminate.
+  - cbn.
+    assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; apply Hpos; reflexivity).
+    rewrite Hgt. reflexivity.
+  - reflexivity.
 Qed.
 
 Theorem partial_cancel_trimmed_spec : forall msg rem,
   msg.(event_type_val) = Cancel ->
+  0 < msg.(order_val).(size) ->
   rem < msg.(order_val).(size) ->
   classify_action_conflict msg (LifeActive rem) =
   (Some (PartialCancelTrimmed msg.(order_val).(id) msg.(order_val).(size) rem), true).
 Proof.
-  intros msg rem Hev Hlt.
-  unfold classify_action_conflict, is_supported_strategy_action, is_cancel_event.
-  rewrite Hev. cbn [negb].
+  intros msg rem Hev Hpos Hlt.
+  unfold classify_action_conflict.
+  rewrite Hev. cbn.
+  assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; exact Hpos).
+  rewrite Hgt.
   destruct (rem <? size (order_val msg)) eqn:E; [reflexivity|].
   rewrite Z.ltb_ge in E. lia.
 Qed.
 
 Theorem non_cancel_action_applied : forall msg status,
-  is_supported_strategy_action msg.(event_type_val) = true ->
-  is_cancel_event msg.(event_type_val) = false ->
+  msg.(event_type_val) = Submit ->
+  0 < msg.(order_val).(size) ->
+  (forall rem, status <> LifeActive rem) ->
   classify_action_conflict msg status = (None, true).
 Proof.
-  intros msg status Hsup Hnc.
+  intros msg status Hsub Hpos Hndup.
   unfold classify_action_conflict.
-  rewrite Hsup, Hnc. reflexivity.
+  rewrite Hsub. cbn.
+  assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; exact Hpos).
+  rewrite Hgt.
+  destruct status; try reflexivity.
+  exfalso. exact (Hndup remaining eq_refl).
+Qed.
+
+Theorem duplicate_submit_rejected : forall msg rem,
+  msg.(event_type_val) = Submit ->
+  0 < msg.(order_val).(size) ->
+  classify_action_conflict msg (LifeActive rem) =
+  (Some (DuplicateOrderId msg.(order_val).(id)), false).
+Proof.
+  intros msg rem Hsub Hpos.
+  unfold classify_action_conflict.
+  rewrite Hsub. cbn.
+  assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; exact Hpos).
+  rewrite Hgt. reflexivity.
+Qed.
+
+Theorem negative_cancel_rejected : forall msg status,
+  msg.(event_type_val) = Cancel ->
+  msg.(order_val).(size) <= 0 ->
+  classify_action_conflict msg status =
+  (Some (InvalidQuantity msg.(order_val).(id) msg.(order_val).(size)), false).
+Proof.
+  intros msg status Hc Hle.
+  unfold classify_action_conflict.
+  rewrite Hc. cbn.
+  assert (Hleb : (size (order_val msg) <=? 0) = true) by (apply Z.leb_le; exact Hle).
+  rewrite Hleb. reflexivity.
+Qed.
+
+Theorem wrong_price_cancel_rejected : forall msg,
+  is_cancel_event msg.(event_type_val) = true ->
+  (msg.(event_type_val) = Cancel -> 0 < msg.(order_val).(size)) ->
+  classify_action_conflict msg LifeSidePriceMismatch =
+  (Some (OrderSidePriceMismatch msg.(order_val).(id)), false).
+Proof.
+  intros msg Hc Hpos.
+  unfold classify_action_conflict.
+  destruct (event_type_val msg) eqn:Hev; try discriminate.
+  - cbn.
+    assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; apply Hpos; reflexivity).
+    rewrite Hgt. reflexivity.
+  - reflexivity.
 Qed.
 
 Theorem unsupported_action_rejected : forall msg status,

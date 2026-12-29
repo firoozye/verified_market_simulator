@@ -15,13 +15,17 @@ Inductive conflict_kind : Type :=
   | PartialCancelTrimmed (order_id requested_cancel remaining : Z)
   | AlreadyCancelledOrInactive (order_id : Z)
   | UnknownOrderId (order_id : Z)
-  | UnsupportedAction (order_id : Z).
+  | UnsupportedAction (order_id : Z)
+  | DuplicateOrderId (order_id : Z)
+  | InvalidQuantity (order_id qty : Z)
+  | OrderSidePriceMismatch (order_id : Z).
 
 Inductive lifecycle_status : Type :=
   | LifeActive (remaining : Z)
   | LifeFilled (filled_qty : Z)
   | LifeCancelled
-  | LifeNotSubmitted.
+  | LifeNotSubmitted
+  | LifeSidePriceMismatch.
 
 Record audit_entry : Type := mk_audit_entry {
   audit_occ_id : Z;
@@ -57,22 +61,41 @@ Definition classify_action_conflict (msg : message) (status : lifecycle_status)
   let req := msg.(order_val).(size) in
   if negb (is_supported_strategy_action msg.(event_type_val)) then
     (Some (UnsupportedAction oid), false)
-  else if negb (is_cancel_event msg.(event_type_val)) then (None, true)
   else
-    match status with
-    | LifeActive rem =>
-        match msg.(event_type_val) with
-        | Cancel =>
-            if rem <? req then
-              (Some (PartialCancelTrimmed oid req rem), true)
-            else (None, true)
-        | _ => (None, true)
+    match msg.(event_type_val) with
+    | Submit =>
+        if req <=? 0 then (Some (InvalidQuantity oid req), false)
+        else
+          match status with
+          | LifeActive _ => (Some (DuplicateOrderId oid), false)
+          | _ => (None, true)
+          end
+    | Cancel =>
+        if req <=? 0 then (Some (InvalidQuantity oid req), false)
+        else
+          match status with
+          | LifeActive rem =>
+              if rem <? req then
+                (Some (PartialCancelTrimmed oid req rem), true)
+              else (None, true)
+          | LifeFilled fqty =>
+              if 0 <? fqty then (Some (TooLateToCancel oid fqty), false)
+              else (Some (AlreadyCancelledOrInactive oid), false)
+          | LifeCancelled => (Some (AlreadyCancelledOrInactive oid), false)
+          | LifeNotSubmitted => (Some (UnknownOrderId oid), false)
+          | LifeSidePriceMismatch => (Some (OrderSidePriceMismatch oid), false)
+          end
+    | Delete =>
+        match status with
+        | LifeActive _ => (None, true)
+        | LifeFilled fqty =>
+            if 0 <? fqty then (Some (TooLateToCancel oid fqty), false)
+            else (Some (AlreadyCancelledOrInactive oid), false)
+        | LifeCancelled => (Some (AlreadyCancelledOrInactive oid), false)
+        | LifeNotSubmitted => (Some (UnknownOrderId oid), false)
+        | LifeSidePriceMismatch => (Some (OrderSidePriceMismatch oid), false)
         end
-    | LifeFilled fqty =>
-        if 0 <? fqty then (Some (TooLateToCancel oid fqty), false)
-        else (Some (AlreadyCancelledOrInactive oid), false)
-    | LifeCancelled => (Some (AlreadyCancelledOrInactive oid), false)
-    | LifeNotSubmitted => (Some (UnknownOrderId oid), false)
+    | _ => (Some (UnsupportedAction oid), false)
     end.
 
 Definition audit_action_step

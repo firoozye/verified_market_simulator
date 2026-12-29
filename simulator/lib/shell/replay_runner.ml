@@ -253,16 +253,24 @@ let run (config : Cli_config.t) =
     let action = act_item.payload in
     let is_cancel = action.event_type = Cancel || action.event_type = Delete in
     let status =
-      match Execution_book.algo_order_remaining !current_eb action.order.id with
-      | Some rem -> Latency_scheduler.LifeActive rem
-      | None ->
-          if Hashtbl.mem cancelled_algo_ids action.order.id then
-            Latency_scheduler.LifeCancelled
-          else if Hashtbl.mem submitted_algo_ids action.order.id then
-            let fqty = match Hashtbl.find_opt filled_by_id action.order.id with Some v -> v | None -> 0 in
-            Latency_scheduler.LifeFilled fqty
-          else
-            Latency_scheduler.LifeNotSubmitted
+      if not is_cancel then
+        match Execution_book.algo_order_remaining !current_eb action.order.id with
+        | Some rem -> Latency_scheduler.LifeActive rem
+        | None -> Latency_scheduler.LifeNotSubmitted
+      else
+        match Execution_book.algo_order_remaining_at !current_eb ~order_id:action.order.id ~direction:action.direction ~price:action.order.price with
+        | Some rem -> Latency_scheduler.LifeActive rem
+        | None ->
+            (match Execution_book.algo_order_remaining !current_eb action.order.id with
+             | Some _ -> Latency_scheduler.LifeSidePriceMismatch
+             | None ->
+                 if Hashtbl.mem cancelled_algo_ids action.order.id then
+                   Latency_scheduler.LifeCancelled
+                 else if Hashtbl.mem submitted_algo_ids action.order.id then
+                   let fqty = match Hashtbl.find_opt filled_by_id action.order.id with Some v -> v | None -> 0 in
+                   Latency_scheduler.LifeFilled fqty
+                 else
+                   Latency_scheduler.LifeNotSubmitted)
     in
     let base_entry, authorized = Latency_scheduler.authorize_action !sched ~engine_id:0 act_item status in
     if not authorized then
