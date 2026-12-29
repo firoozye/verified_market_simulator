@@ -44,6 +44,13 @@ Qed.
 (* 2. Cancellation race correctness                                          *)
 (* ========================================================================= *)
 
+Lemma is_cancel_supported : forall ev,
+  is_cancel_event ev = true ->
+  is_supported_strategy_action ev = true.
+Proof.
+  intros ev Hc. destruct ev; try discriminate; reflexivity.
+Qed.
+
 Theorem filled_order_cannot_cancel : forall msg fqty,
   is_cancel_event msg.(event_type_val) = true ->
   0 < fqty ->
@@ -52,7 +59,7 @@ Theorem filled_order_cannot_cancel : forall msg fqty,
 Proof.
   intros msg fqty Hc Hf.
   unfold classify_action_conflict.
-  rewrite Hc. cbn [negb].
+  rewrite (is_cancel_supported _ Hc), Hc. cbn [negb].
   destruct (0 <? fqty) eqn:Hlt; [reflexivity|].
   rewrite Z.ltb_ge in Hlt. lia.
 Qed.
@@ -64,7 +71,7 @@ Theorem cancelled_order_cannot_cancel : forall msg,
 Proof.
   intros msg Hc.
   unfold classify_action_conflict.
-  rewrite Hc. reflexivity.
+  rewrite (is_cancel_supported _ Hc), Hc. reflexivity.
 Qed.
 
 Theorem unknown_order_cannot_cancel : forall msg,
@@ -74,7 +81,7 @@ Theorem unknown_order_cannot_cancel : forall msg,
 Proof.
   intros msg Hc.
   unfold classify_action_conflict.
-  rewrite Hc. reflexivity.
+  rewrite (is_cancel_supported _ Hc), Hc. reflexivity.
 Qed.
 
 Theorem partial_cancel_trimmed_spec : forall msg rem,
@@ -84,19 +91,29 @@ Theorem partial_cancel_trimmed_spec : forall msg rem,
   (Some (PartialCancelTrimmed msg.(order_val).(id) msg.(order_val).(size) rem), true).
 Proof.
   intros msg rem Hev Hlt.
-  unfold classify_action_conflict, is_cancel_event.
+  unfold classify_action_conflict, is_supported_strategy_action, is_cancel_event.
   rewrite Hev. cbn [negb].
   destruct (rem <? size (order_val msg)) eqn:E; [reflexivity|].
   rewrite Z.ltb_ge in E. lia.
 Qed.
 
 Theorem non_cancel_action_applied : forall msg status,
+  is_supported_strategy_action msg.(event_type_val) = true ->
   is_cancel_event msg.(event_type_val) = false ->
   classify_action_conflict msg status = (None, true).
 Proof.
-  intros msg status Hnc.
+  intros msg status Hsup Hnc.
   unfold classify_action_conflict.
-  rewrite Hnc. reflexivity.
+  rewrite Hsup, Hnc. reflexivity.
+Qed.
+
+Theorem unsupported_action_rejected : forall msg status,
+  is_supported_strategy_action msg.(event_type_val) = false ->
+  classify_action_conflict msg status = (Some (UnsupportedAction msg.(order_val).(id)), false).
+Proof.
+  intros msg status Hunsup.
+  unfold classify_action_conflict.
+  rewrite Hunsup. reflexivity.
 Qed.
 
 (* ========================================================================= *)

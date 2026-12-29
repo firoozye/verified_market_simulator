@@ -22,6 +22,7 @@ type conflict_kind =
   | PartialCancelTrimmed of { order_id : int; requested_cancel : int; remaining : int }
   | AlreadyCancelledOrInactive of { order_id : int }
   | UnknownOrderId of { order_id : int }
+  | UnsupportedAction of { order_id : int }
   | PostOnlyCrossReject of { order_id : int; limit_price : int; touch_price : int }
 
 type audit_entry = {
@@ -260,6 +261,7 @@ let of_cs_conflict = function
   | CS.PartialCancelTrimmed (oid, req, rem) -> PartialCancelTrimmed { order_id = oid; requested_cancel = req; remaining = rem }
   | CS.AlreadyCancelledOrInactive oid -> AlreadyCancelledOrInactive { order_id = oid }
   | CS.UnknownOrderId oid -> UnknownOrderId { order_id = oid }
+  | CS.UnsupportedAction oid -> UnsupportedAction { order_id = oid }
 
 let authorize_action st ~engine_id (act_item : Models.message scheduled) status =
   let cs_item : Models.message CS.scheduled = {
@@ -317,6 +319,8 @@ let string_of_conflict = function
       Printf.sprintf "AlreadyCancelledOrInactive(oid=%d)" order_id
   | UnknownOrderId { order_id } ->
       Printf.sprintf "UnknownOrderId(oid=%d)" order_id
+  | UnsupportedAction { order_id } ->
+      Printf.sprintf "UnsupportedAction(oid=%d)" order_id
   | PostOnlyCrossReject { order_id; limit_price; touch_price } ->
       Printf.sprintf "PostOnlyCrossReject(oid=%d,px=%d,touch=%d)" order_id limit_price touch_price
 

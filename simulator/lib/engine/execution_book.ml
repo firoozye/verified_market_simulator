@@ -113,6 +113,11 @@ let process_new_algo_submit_order eb msg =
 let algo_order_remaining eb order_id =
   Algo_book.find_order_remaining eb.algo_book order_id
 
+type algo_action_outcome =
+  | AlgoApplied of { filled_qty : int; resting_added : int; cancelled_qty : int }
+  | AlgoNoOp
+  | AlgoUnsupportedEvent
+
 let process_new_algo_message eb msg =
   match msg.event_type with
   | Submit -> process_new_algo_submit_order eb msg
@@ -123,3 +128,43 @@ let process_new_algo_message eb msg =
       let new_algo_book = Algo_book.delete_order eb.algo_book msg in
       ({ eb with algo_book = new_algo_book }, [])
   | _ -> (eb, [])
+
+let process_new_algo_message_with_outcome eb msg =
+  let rem_before = algo_order_remaining eb msg.order.id in
+  match msg.event_type with
+  | Submit ->
+      let (eb', fills) = process_new_algo_submit_order eb msg in
+      let filled_qty = List.fold_left (fun acc (r : Algo_book.executed_order_report) -> acc + r.filled_size) 0 fills in
+      let rem_after = algo_order_remaining eb' msg.order.id in
+      let resting_added =
+        match rem_before, rem_after with
+        | None, Some a -> a
+        | Some b, Some a when a > b -> a - b
+        | _ -> 0
+      in
+      let outcome =
+        if filled_qty > 0 || resting_added > 0 then
+          AlgoApplied { filled_qty; resting_added; cancelled_qty = 0 }
+        else AlgoNoOp
+      in
+      (eb', fills, outcome)
+  | Cancel ->
+      let new_algo_book = Algo_book.cancel_order eb.algo_book msg in
+      let eb' = { eb with algo_book = new_algo_book } in
+      let rem_after = algo_order_remaining eb' msg.order.id in
+      let cancelled_qty =
+        match rem_before, rem_after with
+        | Some b, Some a -> max 0 (b - a)
+        | Some b, None -> b
+        | None, _ -> 0
+      in
+      let outcome = if cancelled_qty > 0 then AlgoApplied { filled_qty = 0; resting_added = 0; cancelled_qty } else AlgoNoOp in
+      (eb', [], outcome)
+  | Delete ->
+      let new_algo_book = Algo_book.delete_order eb.algo_book msg in
+      let eb' = { eb with algo_book = new_algo_book } in
+      let rem_after = algo_order_remaining eb' msg.order.id in
+      let cancelled_qty = match rem_before, rem_after with Some b, None -> b | Some b, Some a -> max 0 (b - a) | None, _ -> 0 in
+      let outcome = if cancelled_qty > 0 then AlgoApplied { filled_qty = 0; resting_added = 0; cancelled_qty } else AlgoNoOp in
+      (eb', [], outcome)
+  | _ -> (eb, [], AlgoUnsupportedEvent)

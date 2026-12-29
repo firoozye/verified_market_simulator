@@ -275,15 +275,49 @@ let () =
   assert (rem_opt = Some 50);
   let e2, auth2 = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_second (Latency_scheduler.LifeActive 50) in
   assert auth2;
-  let eb_after_cxl, _ = Execution_book.process_new_algo_message !eb_aud a_second.payload in
+  let eb_after_cxl, _, outcome_cxl = Execution_book.process_new_algo_message_with_outcome !eb_aud a_second.payload in
   eb_aud := eb_after_cxl;
-  let st_tie = Latency_scheduler.commit_action_audit st_tie e2 ~applied_to_book:true in
+  assert (Execution_book.algo_order_remaining !eb_aud 7001 = None);
+  let applied_cxl = match outcome_cxl with Execution_book.AlgoApplied { cancelled_qty = 50; _ } -> true | _ -> false in
+  assert applied_cxl;
+  let st_tie = Latency_scheduler.commit_action_audit st_tie e2 ~applied_to_book:applied_cxl in
+
+  (* 9. Unsupported strategy action (ExecuteVisible) + authorized no-op Submit(size=0) *)
+  let act_unsup = { event_type = ExecuteVisible; direction = Buy; time_ns = 1000; order = { id = 7002; price = 10_000; size = 10 } } in
+  let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:1000 ~t_obs:1000 act_unsup in
+  let act_noop = { event_type = Submit; direction = Buy; time_ns = 1000; order = { id = 7003; price = 10_000; size = 0 } } in
+  let st_tie, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:1000 ~t_obs:1000 act_noop in
+  let more_acts, st_tie = Latency_scheduler.pop_ready_actions st_tie ~up_to_exch_ns:1050 in
+  assert (List.length more_acts = 2);
+  let a_unsup = List.nth more_acts 0 in
+  let a_noop = List.nth more_acts 1 in
+  let e_unsup, auth_unsup = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_unsup Latency_scheduler.LifeNotSubmitted in
+  assert (not auth_unsup);
+  let st_tie = Latency_scheduler.commit_action_audit st_tie e_unsup ~applied_to_book:false in
+  let e_noop, auth_noop = Latency_scheduler.authorize_action st_tie ~engine_id:0 a_noop Latency_scheduler.LifeNotSubmitted in
+  assert auth_noop;
+  let eb_noop, _, outcome_noop = Execution_book.process_new_algo_message_with_outcome !eb_aud a_noop.payload in
+  eb_aud := eb_noop;
+  assert (outcome_noop = Execution_book.AlgoNoOp);
+  let st_tie = Latency_scheduler.commit_action_audit st_tie e_noop ~applied_to_book:false in
+
   let full_aud = Latency_scheduler.full_audit_log st_tie in
-  assert (List.length full_aud = 2);
+  assert (List.length full_aud = 4);
   let aud0 = List.nth full_aud 0 in
   let aud1 = List.nth full_aud 1 in
+  let aud2 = List.nth full_aud 2 in
+  let aud3 = List.nth full_aud 3 in
   assert (aud0.occ_id = 3 && aud0.authorized && aud0.applied_to_book && aud0.conflict = None);
   assert (aud1.occ_id = 4 && aud1.authorized && aud1.applied_to_book);
   assert (aud1.conflict = Some (Latency_scheduler.PartialCancelTrimmed { order_id = 7001; requested_cancel = 80; remaining = 50 }));
+  assert (aud2.occ_id = 5 && not aud2.authorized && not aud2.applied_to_book);
+  assert (aud2.conflict = Some (Latency_scheduler.UnsupportedAction { order_id = 7002 }));
+  assert (aud3.occ_id = 6 && aud3.authorized && not aud3.applied_to_book && aud3.conflict = None);
+
+  (* 10. Reordered delivery: ack 42 then 41 -> last=41, max=42 *)
+  let st_reord = Latency_scheduler.ack_feed_delivery st_tie ~seq_exch:42 in
+  let st_reord = Latency_scheduler.ack_feed_delivery st_reord ~seq_exch:41 in
+  assert (Latency_scheduler.last_delivered_seq_exch st_reord = Some 41);
+  assert (Latency_scheduler.max_delivered_seq_exch st_reord = Some 42);
 
   Printf.printf "test_latency_scheduler: ALL PASSED\n"

@@ -14,7 +14,8 @@ Inductive conflict_kind : Type :=
   | TooLateToCancel (order_id filled_before_arrival : Z)
   | PartialCancelTrimmed (order_id requested_cancel remaining : Z)
   | AlreadyCancelledOrInactive (order_id : Z)
-  | UnknownOrderId (order_id : Z).
+  | UnknownOrderId (order_id : Z)
+  | UnsupportedAction (order_id : Z).
 
 Inductive lifecycle_status : Type :=
   | LifeActive (remaining : Z)
@@ -42,11 +43,21 @@ Definition is_cancel_event (ev : event_type) : bool :=
   | _ => false
   end.
 
+Definition is_supported_strategy_action (ev : event_type) : bool :=
+  match ev with
+  | Submit => true
+  | Cancel => true
+  | Delete => true
+  | _ => false
+  end.
+
 Definition classify_action_conflict (msg : message) (status : lifecycle_status)
     : option conflict_kind * bool :=
   let oid := msg.(order_val).(id) in
   let req := msg.(order_val).(size) in
-  if negb (is_cancel_event msg.(event_type_val)) then (None, true)
+  if negb (is_supported_strategy_action msg.(event_type_val)) then
+    (Some (UnsupportedAction oid), false)
+  else if negb (is_cancel_event msg.(event_type_val)) then (None, true)
   else
     match status with
     | LifeActive rem =>

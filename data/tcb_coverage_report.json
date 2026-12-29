@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
-  "generated_at": "2026-12-28T20:48:41Z",
-  "engine_git_commit": "7ff7c5e95f75b7bc909d4ce10c269801e58f4ec4",
+  "generated_at": "2026-12-29T00:24:40Z",
+  "engine_git_commit": "3fb0ebc3ef51e84b0653da44067d7320aa403574",
   "trusted_computing_base": {
     "proof_assistant": "Rocq (Coq) 8.19.2 (also checked with Rocq 9.1.1)",
     "compiler_runtime": "OCaml 5.2.0 (Native Multicore GC)",

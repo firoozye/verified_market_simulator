@@ -30,6 +30,7 @@ type conflict_kind =
   | PartialCancelTrimmed of { order_id : int; requested_cancel : int; remaining : int }
   | AlreadyCancelledOrInactive of { order_id : int }
   | UnknownOrderId of { order_id : int }
+  | UnsupportedAction of { order_id : int }
   | PostOnlyCrossReject of { order_id : int; limit_price : int; touch_price : int }
 
 type audit_entry = {
