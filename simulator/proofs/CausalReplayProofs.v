@@ -115,32 +115,32 @@ Proof.
   rewrite Z.ltb_ge in E. lia.
 Qed.
 
-Theorem non_cancel_action_applied : forall msg status,
+Theorem non_cancel_action_applied : forall msg,
   msg.(event_type_val) = Submit ->
   0 < msg.(order_val).(size) ->
-  (forall rem, status <> LifeActive rem) ->
-  classify_action_conflict msg status = (None, true).
+  classify_action_conflict msg LifeNotSubmitted = (None, true).
 Proof.
-  intros msg status Hsub Hpos Hndup.
+  intros msg Hsub Hpos.
+  unfold classify_action_conflict.
+  rewrite Hsub. cbn.
+  assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; exact Hpos).
+  rewrite Hgt. reflexivity.
+Qed.
+
+Theorem duplicate_submit_rejected : forall msg status,
+  msg.(event_type_val) = Submit ->
+  0 < msg.(order_val).(size) ->
+  status <> LifeNotSubmitted ->
+  classify_action_conflict msg status =
+  (Some (DuplicateOrderId msg.(order_val).(id)), false).
+Proof.
+  intros msg status Hsub Hpos Hused.
   unfold classify_action_conflict.
   rewrite Hsub. cbn.
   assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; exact Hpos).
   rewrite Hgt.
   destruct status; try reflexivity.
-  exfalso. exact (Hndup remaining eq_refl).
-Qed.
-
-Theorem duplicate_submit_rejected : forall msg rem,
-  msg.(event_type_val) = Submit ->
-  0 < msg.(order_val).(size) ->
-  classify_action_conflict msg (LifeActive rem) =
-  (Some (DuplicateOrderId msg.(order_val).(id)), false).
-Proof.
-  intros msg rem Hsub Hpos.
-  unfold classify_action_conflict.
-  rewrite Hsub. cbn.
-  assert (Hgt : (size (order_val msg) <=? 0) = false) by (apply Z.leb_gt; exact Hpos).
-  rewrite Hgt. reflexivity.
+  exfalso. exact (Hused eq_refl).
 Qed.
 
 Theorem negative_cancel_rejected : forall msg status,

@@ -78,6 +78,24 @@ def _run_strategy(mode: str):
         elif mode == "eof_conflated_fill":
             if step == 0:
                 actions.append((1, 1, 9004, 10000, 100))
+        elif mode == "reuse_fresh":
+            if step == 0:
+                actions.append((1, 1, 9001, 9900, 50))
+            elif step == 1:
+                actions.append((2, 1, 9001, 9900, 50))
+            elif step == 2:
+                actions.append((1, 1, 9002, 10100, 50))
+            elif step == 3:
+                actions.append((2, 1, 9002, 10100, 50))
+        elif mode == "reuse_blocked":
+            if step == 0:
+                actions.append((1, 1, 9001, 9900, 50))
+            elif step == 1:
+                actions.append((2, 1, 9001, 9900, 50))
+            elif step == 2:
+                actions.append((1, 1, 9001, 10100, 50))
+            elif step == 3:
+                actions.append((2, 1, 9001, 10100, 50))
 
         stdout.write(struct.pack("<i", len(actions)))
         for a_et, a_side, a_oid, a_px, a_sz in actions:
@@ -418,6 +436,40 @@ def main():
                     l2_vol -= sz
                 l2_history.append(l2_vol)
         assert l2_history == [100, 125, 115], l2_history
+
+        # 8. Session-unique order ID enforcement (Astra status 9):
+        #    fresh ID 9002 fills 50 and logs TooLateToCancel; reused ID 9001 is rejected at Submit
+        b8 = os.path.join(tmp, "reuse_check.bin")
+        write_tvms(
+            b8,
+            [
+                (1, -1, 1_000_000, 801, 200, 10100),
+                (1, 1, 2_000_000, 802, 10, 9800),
+                (1, 1, 3_000_000, 803, 10, 9800),
+                (1, 1, 4_000_000, 804, 10, 9800),
+                (1, 1, 5_000_000, 805, 10, 9800),
+            ],
+        )
+        pos_fresh, rows_fresh = run_main(
+            main_exe,
+            b8,
+            "reuse_fresh",
+            ["-feed-view", "l3", "-wakeup-us", "0", "-feed-latency-us", "0", "-latency-us", "0"],
+            os.path.join(tmp, "a_fresh.csv"),
+        )
+        assert pos_fresh == 50 and len(rows_fresh) == 2, (pos_fresh, rows_fresh)
+        assert rows_fresh[1][5] == "TooLateToCancel(oid=9002,filled=50)", rows_fresh[1]
+
+        pos_reused, rows_reused = run_main(
+            main_exe,
+            b8,
+            "reuse_blocked",
+            ["-feed-view", "l3", "-wakeup-us", "0", "-feed-latency-us", "0", "-latency-us", "0"],
+            os.path.join(tmp, "a_reused.csv"),
+        )
+        assert pos_reused == 0 and len(rows_reused) == 3, (pos_reused, rows_reused)
+        assert rows_reused[1][5] == "DuplicateOrderId(oid=9001)", rows_reused[1]
+        assert rows_reused[2][5] == "AlreadyCancelledOrInactive(oid=9001)", rows_reused[2]
 
     print("TEST_REPLAY_LATENCY_E2E: ALL PASSED")
 

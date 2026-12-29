@@ -67,8 +67,8 @@ Definition classify_action_conflict (msg : message) (status : lifecycle_status)
         if req <=? 0 then (Some (InvalidQuantity oid req), false)
         else
           match status with
-          | LifeActive _ => (Some (DuplicateOrderId oid), false)
-          | _ => (None, true)
+          | LifeNotSubmitted => (None, true)
+          | _ => (Some (DuplicateOrderId oid), false)
           end
     | Cancel =>
         if req <=? 0 then (Some (InvalidQuantity oid req), false)

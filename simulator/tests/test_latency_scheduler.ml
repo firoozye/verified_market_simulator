@@ -363,4 +363,12 @@ let () =
   assert (Latency_scheduler.last_delivered_seq_exch st_reord = Some 41);
   assert (Latency_scheduler.max_delivered_seq_exch st_reord = Some 42);
 
+  (* 11. Reusing a previously cancelled ID on Submit must be rejected *)
+  let st_reuse, _ = Latency_scheduler.schedule_action_from_ack st_tie ~t_exch:1000 ~t_obs:1000 { event_type = Submit; direction = Buy; time_ns = 1000; order = { id = 7001; price = 10_000; size = 25 } } in
+  let reuse_acts, _ = Latency_scheduler.pop_ready_actions st_reuse ~up_to_exch_ns:1050 in
+  assert (List.length reuse_acts = 1);
+  let e_reuse, auth_reuse = Latency_scheduler.authorize_action st_reuse ~engine_id:0 (List.hd reuse_acts) Latency_scheduler.LifeCancelled in
+  assert (not auth_reuse);
+  assert (e_reuse.conflict = Some (Latency_scheduler.DuplicateOrderId { order_id = 7001 }));
+
   Printf.printf "test_latency_scheduler: ALL PASSED\n"
